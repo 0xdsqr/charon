@@ -36,7 +36,7 @@ let
     launchd.agents = any;
     xdg.configFile = any;
   } { settings.machines.studio.host = "mac-studio"; };
-  settings = home.xdg.configFile."charon/config.json".content.source;
+  settings = home.xdg.configFile."charon/config.json".source;
   app = lib.last darwin.launchd.user.agents.charon.serviceConfig.ProgramArguments;
 in
 assert darwin.environment.systemPackages == home.home.packages;
