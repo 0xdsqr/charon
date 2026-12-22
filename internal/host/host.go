@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/0xdsqr/charon/internal/screen"
 	"github.com/0xdsqr/charon/internal/tailnet"
 )
 
@@ -34,9 +35,8 @@ const (
 	// Version is the protocol both ends must speak.
 	Version = 1
 
-	greetingLimit = 4 << 10
-	greetingTime  = 5 * time.Second
-	maxConns      = 16
+	greetingTime = 5 * time.Second
+	maxConns     = 16
 )
 
 // Errors a client can tell apart.
@@ -47,15 +47,19 @@ var (
 	ErrRefused = errors.New("that Mac does not allow you to connect")
 	// ErrVersion means the two ends need the same version of Charon.
 	ErrVersion = errors.New("that Mac runs a different version of Charon")
+	// ErrTooOld means the host is from before screens could be sent.
+	ErrTooOld = errors.New("that Mac's Charon is too old to show its screen")
 )
 
 type greeting struct {
-	Charon int `json:"charon"` // the protocol version
+	Charon int  `json:"charon"`           // the protocol version
+	Screen bool `json:"screen,omitempty"` // the client wants the screen, on this connection
 }
 
 type answer struct {
 	Charon  int  `json:"charon"`
 	Refused bool `json:"refused,omitempty"`
+	Screen  bool `json:"screen,omitempty"` // the screen follows, as package screen sends it
 }
 
 // Server lets clients in.
@@ -66,6 +70,9 @@ type Server struct {
 	Allow []string
 	// WhoIs identifies a client by its address.
 	WhoIs func(ctx context.Context, addr netip.Addr) (tailnet.Peer, error)
+	// Screen sends this Mac's screen over c, whose other end is read through
+	// r, until either is done. Without it there is no screen to be had.
+	Screen func(ctx context.Context, c net.Conn, r io.Reader) error
 	// Log is called with what happens.
 	Log func(format string, args ...any)
 }
@@ -103,8 +110,8 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	}
 }
 
-func (s *Server) greet(ctx context.Context, c net.Conn) error {
-	ctx, cancel := context.WithTimeout(ctx, greetingTime)
+func (s *Server) greet(serving context.Context, c net.Conn) error {
+	ctx, cancel := context.WithTimeout(serving, greetingTime)
 	defer cancel()
 	_ = c.SetDeadline(time.Now().Add(greetingTime))
 	from, err := netip.ParseAddrPort(c.RemoteAddr().String())
@@ -118,10 +125,12 @@ func (s *Server) greet(ctx context.Context, c net.Conn) error {
 	}
 	ok := s.allows(peer)
 	var g greeting
-	if err := readLine(c, &g); err != nil {
+	r := bufio.NewReader(c)
+	if err := readLine(r, &g); err != nil {
 		return err
 	}
-	if err := writeLine(c, answer{Charon: Version, Refused: !ok}); err != nil {
+	watch := ok && g.Screen && s.Screen != nil
+	if err := writeLine(c, answer{Charon: Version, Refused: !ok, Screen: watch}); err != nil {
 		return err
 	}
 	who := peer.Login
@@ -131,8 +140,15 @@ func (s *Server) greet(ctx context.Context, c net.Conn) error {
 	if !ok {
 		return fmt.Errorf("refused %s on %s", who, peer.Machine)
 	}
-	s.Log("%s on %s connected", who, peer.Machine)
-	return nil
+	if !watch {
+		s.Log("%s on %s connected", who, peer.Machine)
+		return nil
+	}
+	s.Log("%s on %s is watching the screen", who, peer.Machine)
+	_ = c.SetDeadline(time.Time{})
+	err = s.Screen(serving, c, r)
+	s.Log("%s on %s stopped watching", who, peer.Machine)
+	return err
 }
 
 // Check connects to the host at addr and reports whether it lets us in.
@@ -141,32 +157,58 @@ func Check(ctx context.Context, addr netip.Addr) error {
 }
 
 func check(ctx context.Context, addr netip.AddrPort) error {
+	c, _, _, err := dial(ctx, addr, greeting{Charon: Version})
+	if err == nil {
+		_ = c.Close()
+	}
+	return err
+}
+
+// Watch connects to the host at addr for its screen, which package screen
+// reads from the connection through the reader.
+func Watch(ctx context.Context, addr netip.Addr) (net.Conn, io.Reader, error) {
+	c, r, a, err := dial(ctx, netip.AddrPortFrom(addr, Port), greeting{Charon: Version, Screen: true})
+	if err == nil && !a.Screen {
+		_ = c.Close()
+		return nil, nil, ErrTooOld
+	}
+	return c, r, err
+}
+
+// dial connects to a host and greets it, and returns the connection if it
+// lets us in.
+func dial(ctx context.Context, addr netip.AddrPort, g greeting) (_ net.Conn, _ io.Reader, a answer, err error) {
 	ctx, cancel := context.WithTimeout(ctx, greetingTime)
 	defer cancel()
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "tcp", addr.String())
 	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, context.DeadlineExceeded) {
-		return ErrNotRunning
+		return nil, nil, a, ErrNotRunning
 	}
 	if err != nil {
-		return err
+		return nil, nil, a, err
 	}
-	defer c.Close()
+	defer func() {
+		if err != nil {
+			_ = c.Close()
+		}
+	}()
 	_ = c.SetDeadline(time.Now().Add(greetingTime))
-	if err := writeLine(c, greeting{Charon: Version}); err != nil {
-		return err
+	if err := writeLine(c, g); err != nil {
+		return nil, nil, a, err
 	}
-	var a answer
-	if err := readLine(c, &a); err != nil {
-		return fmt.Errorf("the host did not answer: %w", err)
+	r := bufio.NewReader(c)
+	if err := readLine(r, &a); err != nil {
+		return nil, nil, a, fmt.Errorf("the host did not answer: %w", err)
 	}
 	switch {
 	case a.Refused:
-		return ErrRefused
+		return nil, nil, a, ErrRefused
 	case a.Charon != Version:
-		return ErrVersion
+		return nil, nil, a, ErrVersion
 	}
-	return nil
+	_ = c.SetDeadline(time.Time{})
+	return c, r, a, nil
 }
 
 func writeLine(w io.Writer, v any) error {
@@ -178,8 +220,9 @@ func writeLine(w io.Writer, v any) error {
 	return err
 }
 
-func readLine(r io.Reader, v any) error {
-	line, err := bufio.NewReader(io.LimitReader(r, greetingLimit)).ReadBytes('\n')
+// readLine reads a line that fits in the reader's buffer, and no further.
+func readLine(r *bufio.Reader, v any) error {
+	line, err := r.ReadSlice('\n')
 	if err != nil {
 		return err
 	}
@@ -208,7 +251,7 @@ func Run(ctx context.Context, allow []string, log func(format string, args ...an
 				at, user = self.Addr, self.User
 				serving, cancel := context.WithCancel(ctx)
 				done := make(chan struct{})
-				s := &Server{Owner: user, Allow: allow, WhoIs: tailnet.WhoIs, Log: log}
+				s := &Server{Owner: user, Allow: allow, WhoIs: tailnet.WhoIs, Screen: screen.Share, Log: log}
 				go func() {
 					defer close(done)
 					if err := s.Serve(serving, l); err != nil {

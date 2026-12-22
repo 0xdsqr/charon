@@ -30,6 +30,13 @@ func Run(store config.Store) error {
 		Check: func(ctx context.Context, m tailnet.Machine) error { return host.Check(ctx, m.Addr) },
 		Go:    func(fn func()) { go fn() },
 		Post:  func(fn func()) { platform.Post(func() { fn(); redraw() }) },
+		OpenSettings: func() {
+			platform.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+		},
+	}
+	b.After = func(d time.Duration, fn func()) { time.AfterFunc(d, func() { b.Post(fn) }) }
+	b.Watch = func(m *tailnet.Machine, ended func(error)) (Screen, error) {
+		return openScreen(m, platform.Post, ended)
 	}
 	if os.Getenv("GESSO_PNG") != "" {
 		// There is no event loop then, so do everything in order.
@@ -50,6 +57,7 @@ func Run(store config.Store) error {
 			view("Toggle Sidebar", 'b', a.ToggleSidebar),
 			view("Add Machine…", 'n', a.Add),
 			view("Refresh", 'r', a.Refresh),
+			view("Show This Mac's Screen", 't', a.WatchThisMac),
 		},
 		Ready: func(w *platform.Window) {
 			win = w

@@ -50,7 +50,11 @@ func (a *App) view(cx *ui.Ctx) *ui.Node {
 			ui.Row().W(1).Bg(t.Color.Divider),
 		)
 	}
-	page.Add(a.content(t))
+	if a.watched != nil {
+		page.Add(a.watchView(cx, t))
+	} else {
+		page.Add(a.content(cx, t))
+	}
 	a.overlays(cx, t)
 
 	tip := "Close sidebar (⌘B)"
@@ -125,9 +129,8 @@ func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
 		OnContextMenu(func(p geom.Point) { a.menu, a.menuAt = name, p })
 }
 
-// content is the selected machine. Only what we know about it, until it can
-// be opened.
-func (a *App) content(t *theme.Theme) *ui.Node {
+// content is the selected machine, before it is opened.
+func (a *App) content(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 	c := t.Color
 	col := ui.Col(ui.Row().H(titleBar).DragWindow()).Grow(1)
 	m := a.find(a.selected)
@@ -147,6 +150,9 @@ func (a *App) content(t *theme.Theme) *ui.Node {
 				s, col = k.err.Error(), c.TextSubtle
 			}
 			words.Add(centre(ui.Label(s, t.Type.Body, col)))
+			if k.err == nil {
+				words.Add(centre(widget.Button{Label: "Connect", Kind: widget.Primary}.Node(cx, "connect", func() { a.watch(m) })).Pad(geom.Insets{Top: t.Space.M}))
+			}
 		}
 	}
 	return col.Add(

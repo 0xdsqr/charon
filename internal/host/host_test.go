@@ -15,12 +15,17 @@ import (
 
 func serve(t *testing.T, peer tailnet.Peer, whoErr error) netip.AddrPort {
 	t.Helper()
+	return serveScreen(t, peer, whoErr, nil)
+}
+
+func serveScreen(t *testing.T, peer tailnet.Peer, whoErr error, screen func(context.Context, net.Conn, io.Reader) error) netip.AddrPort {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{
-		Owner: 7, Allow: []string{"Friend@example.com"}, Log: t.Logf,
+		Owner: 7, Allow: []string{"Friend@example.com"}, Log: t.Logf, Screen: screen,
 		WhoIs: func(context.Context, netip.Addr) (tailnet.Peer, error) { return peer, whoErr },
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -82,8 +87,42 @@ func TestLongGreetingIsDropped(t *testing.T) {
 	}
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
-	_, _ = io.WriteString(c, strings.Repeat("x", 2*greetingLimit))
+	_, _ = io.WriteString(c, strings.Repeat("x", 8<<10))
 	if b, _ := io.ReadAll(c); len(b) != 0 {
 		t.Errorf("answered %q", b)
+	}
+}
+
+func TestScreen(t *testing.T) {
+	echo := func(_ context.Context, c net.Conn, r io.Reader) error {
+		b := make([]byte, 4)
+		if _, err := io.ReadFull(r, b); err != nil {
+			return err
+		}
+		_, err := c.Write(b)
+		return err
+	}
+	me, want := tailnet.Peer{User: 7}, greeting{Charon: Version, Screen: true}
+	c, r, a, err := dial(t.Context(), serveScreen(t, me, nil, echo), want)
+	if err != nil || !a.Screen {
+		t.Fatal(a, err)
+	}
+	defer c.Close()
+	_, _ = io.WriteString(c, "ping")
+	if b, err := io.ReadAll(r); string(b) != "ping" {
+		t.Errorf("read %q, %v", b, err)
+	}
+
+	stranger := serveScreen(t, tailnet.Peer{User: 9}, nil, func(context.Context, net.Conn, io.Reader) error {
+		t.Error("a stranger got the screen")
+		return nil
+	})
+	if _, _, _, err := dial(t.Context(), stranger, want); !errors.Is(err, ErrRefused) {
+		t.Errorf("a stranger got %v", err)
+	}
+	if c, _, a, err := dial(t.Context(), serve(t, me, nil), want); err != nil || a.Screen {
+		t.Errorf("a host without a screen answered %+v, %v", a, err)
+	} else {
+		_ = c.Close()
 	}
 }

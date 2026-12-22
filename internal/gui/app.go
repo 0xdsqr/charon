@@ -5,6 +5,7 @@ package gui
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/0xdsqr/charon/internal/config"
 	"github.com/0xdsqr/charon/internal/tailnet"
@@ -28,6 +29,13 @@ type Backend struct {
 	// Check reports whether charon host on a machine lets us in. It is called
 	// in the background.
 	Check func(ctx context.Context, m tailnet.Machine) error
+	// Watch opens a machine's screen in the window, or this Mac's own if m is
+	// nil. It calls ended, on any goroutine, if the screen stops by itself.
+	Watch func(m *tailnet.Machine, ended func(error)) (Screen, error)
+	// OpenSettings opens where macOS lets Charon see the screen.
+	OpenSettings func()
+	// After is Post after a while.
+	After func(d time.Duration, fn func())
 	// Go runs fn in the background.
 	Go func(fn func())
 	// Post runs fn on the main goroutine and then redraws.
@@ -79,6 +87,7 @@ type App struct {
 	machines []machine
 	selected string            // a name
 	checks   map[string]*check // by tailnet ID
+	watched  *watching         // or nil
 
 	menu   string // the machine whose menu is open, or ""
 	menuAt geom.Point
@@ -125,6 +134,9 @@ func (a *App) Refresh() {
 // choose selects the machine called name.
 func (a *App) choose(name string) {
 	a.selected = name
+	if m := a.find(name); a.watched != nil && (m == nil || m.tail == nil || m.tail.ID != a.watched.id) {
+		a.StopWatching()
+	}
 	a.check()
 }
 

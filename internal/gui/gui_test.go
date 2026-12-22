@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0xdsqr/charon/internal/config"
+	"github.com/0xdsqr/charon/internal/screen"
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/gfx"
@@ -16,6 +17,16 @@ import (
 	"github.com/0xdsqr/gesso/theme"
 	"github.com/0xdsqr/gesso/ui"
 )
+
+type fakeScreen struct {
+	m      *tailnet.Machine
+	at     geom.Rect
+	closed int
+}
+
+func (s *fakeScreen) Place(r geom.Rect)   { s.at = r }
+func (s *fakeScreen) Stats() screen.Stats { return screen.Stats{} }
+func (s *fakeScreen) Close()              { s.closed++ }
 
 type driver struct {
 	*App
@@ -25,6 +36,8 @@ type driver struct {
 	tailErr error
 	hostErr error
 	checked []string
+	screens []*fakeScreen
+	ended   func(error)
 	clip    string
 }
 
@@ -45,6 +58,10 @@ func start(t *testing.T, conf string) *driver {
 			{ID: "3", Name: "attic", Host: "attic"},
 			{ID: "4", Name: "gateway", Host: "gateway", Kind: tailnet.Linux, Online: true},
 		}, d.tailErr
+	}, After: func(time.Duration, func()) {}, Watch: func(m *tailnet.Machine, ended func(error)) (Screen, error) {
+		s := &fakeScreen{m: m}
+		d.screens, d.ended = append(d.screens, s), ended
+		return s, nil
 	}, Check: func(_ context.Context, m tailnet.Machine) error {
 		d.checked = append(d.checked, m.Name)
 		return d.hostErr
@@ -227,5 +244,47 @@ func TestChecksTheHostOfAMacThatIsOn(t *testing.T) {
 	d.Refresh()
 	if k := d.checks["2"]; k == nil || !k.done || k.err == nil {
 		t.Errorf("studio's host is %+v after a refresh", k)
+	}
+}
+
+func TestWatch(t *testing.T) {
+	d := start(t, `{"machines": {"studio": {"host": "studio"}, "attic": {"host": "attic"}}}`)
+	d.click("machine:studio")
+	d.click("connect")
+	if len(d.screens) != 1 || d.screens[0].m.Name != "studio" {
+		t.Fatalf("connecting opened %+v", d.screens)
+	}
+	s := d.screens[0]
+	if s.at.X < sidebarWidth || s.at.Y != titleBar || s.at.W < 700 {
+		t.Errorf("the screen is at %+v", s.at)
+	}
+	d.Add()
+	d.root.Draw(d.c)
+	if s.at.W != 0 {
+		t.Errorf("the screen covers the dialog, at %+v", s.at)
+	}
+	d.form = nil
+	d.root.Draw(d.c)
+	if s.at.W == 0 {
+		t.Error("the screen did not come back")
+	}
+	d.click("machine:attic")
+	if s.closed != 1 || d.watched != nil {
+		t.Error("choosing another machine left the screen open")
+	}
+
+	d.WatchThisMac()
+	d.root.Draw(d.c)
+	if d.screens[1].m != nil {
+		t.Error("this Mac was looked for on the tailnet")
+	}
+	d.ended(errors.New("gone"))
+	d.root.Draw(d.c)
+	if d.screens[1].closed != 1 {
+		t.Error("a screen that ended was not closed")
+	}
+	d.click("watch-close")
+	if d.watched != nil {
+		t.Error("still there")
 	}
 }
