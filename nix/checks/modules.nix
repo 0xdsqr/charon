@@ -47,11 +47,20 @@ let
         };
       }
       { };
-  home = eval self.homeModules.default {
-    home.packages = any;
-    launchd.agents = any;
-    xdg.configFile = any;
-  } { } { settings.machines.studio.host = "mac-studio"; };
+  home =
+    eval self.homeModules.default
+      {
+        home.packages = any;
+        launchd.agents = any;
+        xdg.configFile = any;
+      }
+      { }
+      {
+        settings = {
+          machines.studio.host = "mac-studio";
+          keys.refresh = "";
+        };
+      };
   settings = home.xdg.configFile."charon/config.json".source;
   daemon = darwin.launchd.daemons.charon-host;
   screen = darwin.launchd.user.agents.charon-screen.serviceConfig;
@@ -67,6 +76,6 @@ pkgs.runCommand "charon-modules" { } ''
   test -x "${app}/Contents/MacOS/Charon"
   test -x "${lib.head home.home.packages}/bin/charon"
   test -s "${app}/Contents/Resources/AppIcon.icns"
-  ${lib.getExe jq} -e '. == {network: "tailscale", host: {allow: []}, machines: {studio: {host: "mac-studio", open: "screen"}}}' ${settings}
+  ${lib.getExe jq} -e '. == {network: "tailscale", host: {allow: []}, keys: {refresh: ""}, machines: {studio: {host: "mac-studio", open: "screen"}}}' ${settings}
   touch "$out"
 ''

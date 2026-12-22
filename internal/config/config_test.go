@@ -30,13 +30,13 @@ func store(t *testing.T, conf, state string) Store {
 
 func TestLoadMerges(t *testing.T) {
 	s := store(t,
-		`{"network":"any","host":{"allow":["you@example.com"]},"machines":{"atlas":{},"vault":{"host":"srv-vault","open":"terminal"}}}`,
+		`{"network":"any","host":{"allow":["you@example.com"]},"keys":{"refresh":"cmd+e"},"machines":{"atlas":{},"vault":{"host":"srv-vault","open":"terminal"}}}`,
 		`{"machines":{"atlas":{"host":"other"},"Nas":{"host":"nas.lan"}}}`)
 	got, err := s.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Config{Network: Any, Allow: []string{"you@example.com"}, Machines: []Machine{
+	want := Config{Network: Any, Allow: []string{"you@example.com"}, Keys: map[string]string{"refresh": "cmd+e"}, Machines: []Machine{
 		{Name: "atlas", Host: "atlas", Open: Screen, Locked: true},
 		{Name: "Nas", Host: "nas.lan", Open: Screen},
 		{Name: "vault", Host: "srv-vault", Open: Terminal, Locked: true},

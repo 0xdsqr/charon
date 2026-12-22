@@ -55,6 +55,9 @@ type Config struct {
 	// Allow lists the Tailscale logins, besides this Mac's own user, that may
 	// connect to charon host here.
 	Allow []string
+	// Keys are the keys of the window's actions that the user changed; see
+	// package keys.
+	Keys map[string]string
 	// Machines are sorted by name.
 	Machines []Machine
 }
@@ -65,9 +68,10 @@ type Store struct {
 }
 
 type file struct {
-	Network  string           `json:"network,omitempty"`
-	Host     *hostEntry       `json:"host,omitempty"`
-	Machines map[string]entry `json:"machines"`
+	Network  string            `json:"network,omitempty"`
+	Host     *hostEntry        `json:"host,omitempty"`
+	Keys     map[string]string `json:"keys,omitempty"`
+	Machines map[string]entry  `json:"machines"`
 }
 
 type hostEntry struct {
@@ -103,7 +107,7 @@ func Default() (Store, error) {
 func (s Store) Load() (Config, error) {
 	conf, err1 := read(s.Config)
 	state, err2 := read(s.State)
-	c := Config{Network: cmp.Or(conf.Network, Tailscale)}
+	c := Config{Network: cmp.Or(conf.Network, Tailscale), Keys: conf.Keys}
 	if conf.Host != nil {
 		c.Allow = conf.Host.Allow
 	}

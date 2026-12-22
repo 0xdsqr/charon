@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0xdsqr/charon/internal/config"
+	"github.com/0xdsqr/charon/internal/keys"
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/charon/internal/term"
 	"github.com/0xdsqr/gesso/ui"
@@ -83,6 +84,8 @@ type App struct {
 
 	conf     config.Config
 	confErr  error
+	keys     map[string]keys.Key // by the action's name
+	keyErr   error
 	tail     []tailnet.Machine
 	tailErr  error
 	tailRead bool
@@ -111,6 +114,8 @@ func New(b Backend) *App {
 	a := &App{b: b, checks: map[string]*check{}}
 	a.root = ui.NewRoot(a.view)
 	a.conf, a.confErr = b.Store.Load()
+	// The menus can't change once they are there, so neither do the keys.
+	a.keys, a.keyErr = keys.Resolve(a.conf.Keys)
 	a.join()
 	return a
 }

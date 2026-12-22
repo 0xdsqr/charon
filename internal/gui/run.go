@@ -9,7 +9,6 @@ import (
 	"github.com/0xdsqr/charon/internal/host"
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/gesso/app"
-	"github.com/0xdsqr/gesso/input"
 	"github.com/0xdsqr/gesso/platform"
 )
 
@@ -49,18 +48,9 @@ func Run(store config.Store) error {
 	// first frame.
 	a.Refresh()
 
-	view := func(title string, key input.Key, fn func()) platform.Command {
-		return platform.Command{Menu: platform.MenuView, Title: title, Key: key, Mods: input.Command, Run: func() { fn(); redraw() }}
-	}
 	return app.Run(a.Root(), app.Options{
 		Title: "Charon", Width: 1040, Height: 680, MinWidth: 640, MinHeight: 400, TallTitleBar: true,
-		Commands: []platform.Command{
-			view("Toggle Sidebar", 'b', a.ToggleSidebar),
-			view("New Terminal", 't', a.OpenTerminal),
-			view("Add Host…", 'n', a.Add),
-			view("Refresh", 'r', a.Refresh),
-			{Menu: platform.MenuView, Title: "Show This Mac's Screen", Run: func() { a.WatchThisMac(); redraw() }},
-		},
+		Commands: a.commands(redraw),
 		Ready: func(w *platform.Window) {
 			win = w
 			go func() {

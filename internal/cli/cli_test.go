@@ -55,6 +55,22 @@ studio   studio   screen     ready
 	}
 }
 
+func TestKeys(t *testing.T) {
+	c, out := setup(t, `{"keys":{"refresh":"","rename-session":"cmd+e"}}`)
+	if err := c.Run(t.Context(), []string{"keys"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"new-session      cmd+n ", "rename-session   cmd+e ", "refresh          none "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	c, _ = setup(t, `{"keys":{"refresh":"r"}}`)
+	if err := c.Run(t.Context(), []string{"keys"}); err == nil {
+		t.Error("no error for a key that can't be used")
+	}
+}
+
 func TestHost(t *testing.T) {
 	c, _ := setup(t, `{"host":{"allow":["you@example.com"]}}`)
 	var allowed []string

@@ -3,7 +3,9 @@
 package cli
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/0xdsqr/charon/internal/config"
 	"github.com/0xdsqr/charon/internal/host"
+	"github.com/0xdsqr/charon/internal/keys"
 	"github.com/0xdsqr/charon/internal/screen"
 	"github.com/0xdsqr/charon/internal/tailnet"
 )
@@ -43,6 +46,7 @@ type command struct {
 func (c *CLI) commands() []command {
 	return []command{
 		{"ls", "list your machines and whether you can connect to them", c.list},
+		{"keys", "list what the window does from the keyboard, and with which keys", c.keys},
 		{"host", "let your other machines control this Mac", c.serve},
 		{"screen", "show this desktop for a host that was started at boot", c.screen},
 	}
@@ -133,6 +137,20 @@ func (c *CLI) list(ctx context.Context) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.Name, m.Host, m.Open, state[i])
 	}
 	return w.Flush()
+}
+
+func (c *CLI) keys(context.Context) error {
+	conf, err := c.Store.Load()
+	if err != nil {
+		return err
+	}
+	bound, err := keys.Resolve(conf.Keys)
+	w := tabwriter.NewWriter(c.Stdout, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(w, "ACTION\tKEY\tWHAT IT DOES")
+	for _, a := range keys.Actions {
+		fmt.Fprintf(w, "%s\t%s\t%s\n", a.Name, cmp.Or(bound[a.Name].String(), "none"), a.Title)
+	}
+	return errors.Join(w.Flush(), err)
 }
 
 func (c *CLI) state(ctx context.Context, m config.Machine, t *tailnet.Machine) string {

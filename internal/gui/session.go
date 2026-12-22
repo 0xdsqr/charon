@@ -56,6 +56,7 @@ func (s *session) ownTitle() string {
 type renaming struct {
 	session *session
 	field   ui.TextField
+	begun   bool // the field is there, and was given the keyboard
 }
 
 const renameKey = "session-name"
@@ -65,7 +66,7 @@ func (a *App) startRenaming(s *session) {
 	a.rename.field.SetText(s.title())
 	a.rename.field.SelectAll()
 	a.focusTerminal = false
-	a.root.Focus(renameKey)
+	a.reveal(s)
 }
 
 // stopRenaming keeps what was typed, or not. Nothing typed gives the session
@@ -159,11 +160,25 @@ func (a *App) show(s *session) {
 	a.current = s
 	if s.host != "" {
 		a.selected = s.host
+		a.reveal(s)
 	}
 	if s.kind == screenKind && s.watch == nil {
 		a.startWatching(s)
 	}
 	a.focusTerminal = true
+}
+
+// reveal scrolls the sidebar to a session.
+func (a *App) reveal(s *session) {
+	row := 0
+	for _, m := range a.machines {
+		mine := a.sessionsOn(m.Name)
+		if i := slices.Index(mine, s); i >= 0 {
+			a.root.RevealRow("machines", row+1+i)
+			return
+		}
+		row += 1 + len(mine)
+	}
 }
 
 // leave takes the session in the window out of it. Terminals go on.

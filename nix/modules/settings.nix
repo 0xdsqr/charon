@@ -20,6 +20,15 @@ lib.mkOption {
           example = [ "friend@example.com" ];
           description = "Tailscale logins that may control this Mac, besides its own user.";
         };
+        keys = lib.mkOption {
+          type = lib.types.attrsOf lib.types.str;
+          default = { };
+          example = {
+            rename-session = "cmd+e";
+            refresh = "";
+          };
+          description = "Keys to change, by action, or \"\" for none. `charon keys` lists the actions.";
+        };
         machines = lib.mkOption {
           default = { };
           description = "The machines in the sidebar, by name.";

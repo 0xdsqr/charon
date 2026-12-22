@@ -4,12 +4,15 @@
 #
 #   programs.charon = {
 #     enable = true;
-#     settings.machines = {
-#       studio.host = "mac-studio";
-#       nas = {
-#         host = "srv-nas";
-#         open = "terminal";
+#     settings = {
+#       machines = {
+#         studio.host = "mac-studio";
+#         nas = {
+#           host = "srv-nas";
+#           open = "terminal";
+#         };
 #       };
+#       keys.rename-session = "cmd+e";
 #     };
 #   };
 self:

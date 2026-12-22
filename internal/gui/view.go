@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/0xdsqr/charon/internal/config"
+	"github.com/0xdsqr/charon/internal/keys"
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/gfx"
@@ -41,7 +42,7 @@ var (
 
 func (a *App) view(cx *ui.Ctx) *ui.Node {
 	t := cx.Theme()
-	if a.rename != nil && !cx.Focused(renameKey) {
+	if a.rename != nil && a.rename.begun && !cx.Focused(renameKey) {
 		a.stopRenaming(true) // the user went on to something else
 	}
 	open := float32(1)
@@ -66,12 +67,12 @@ func (a *App) view(cx *ui.Ctx) *ui.Node {
 	}
 	a.overlays(cx, t)
 
-	tip := "Close sidebar (⌘B)"
+	tip := "Close sidebar"
 	if a.closed {
-		tip = "Open sidebar (⌘B)"
+		tip = "Open sidebar"
 	}
 	// The button stays put beside the window controls, open or closed.
-	toggle := iconButton(cx, t, "sidebar-toggle", icSidebar, a.ToggleSidebar).Tooltip(tip).
+	toggle := iconButton(cx, t, "sidebar-toggle", icSidebar, a.ToggleSidebar).Tooltip(a.tip(tip, keys.ToggleSidebar)).
 		Offset(platform.TallTitleBarControlsEnd+t.Space.M, platform.TallTitleBarCentre-14)
 	return ui.Stack(page, toggle).Align(ui.Start)
 }
@@ -109,11 +110,11 @@ func (a *App) sidebar(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 		ui.Row().H(titleBar).DragWindow(),
 		ui.Row(
 			ui.Label("Hosts", t.Type.SmallStrong, c.TextSubtle).Grow(1),
-			iconButton(cx, t, "add", icAdd, a.Add).Tooltip("Add host (⌘N)"),
+			iconButton(cx, t, "add", icAdd, a.Add).Tooltip(a.tip("Add host", keys.AddHost)),
 		).H(rowHeight).Align(ui.Center).Pad(geom.Insets{Left: t.Space.L, Right: t.Space.S + 2}),
 		body.Grow(1),
 	)
-	for _, err := range []error{a.confErr, a.tailErr} {
+	for _, err := range []error{a.confErr, a.keyErr, a.tailErr} {
 		if err != nil {
 			col.Add(ui.Col(ui.Text(err.Error(), t.Type.Small, c.Warning)).Pad(geom.Sym(t.Space.M, t.Space.L)))
 		}
@@ -137,6 +138,10 @@ func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
 	case cx.Hovered(m.key), cx.Hovered(newKey), a.menu != nil && a.menu.host == name && a.menu.session == nil:
 		bg = c.Hover
 	}
+	newTip := "New session"
+	if name == a.selected { // the key is for the selected host
+		newTip = a.tip(newTip, keys.NewSession)
+	}
 	return ui.Row(
 		ui.Icon(kindIcons[m.kind], 15, ic),
 		ui.Label(name, t.Type.Body, fg).Grow(1),
@@ -145,7 +150,7 @@ func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
 			f := a.root.Find(newKey).Frame()
 			a.check(name)
 			a.menu = &menu{host: name, onlyNew: true, at: geom.Point{X: f.X, Y: f.Y + f.H}}
-		}).Tooltip("New session"),
+		}).Tooltip(newTip),
 	).Key(m.key).Gap(t.Space.S).Align(ui.Center).Pad(geom.Insets{Left: t.Space.S, Right: 2}).Radius(t.Radius.M).Bg(bg).
 		OnClick(func() { a.choose(name) }).
 		OnContextMenu(func(p geom.Point) { a.check(name); a.menu = &menu{host: name, at: p} })
@@ -171,6 +176,10 @@ func (a *App) sessionRow(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
 	if a.rename != nil && a.rename.session == s {
 		finish := func(keep bool) { a.stopRenaming(keep); a.focusTerminal = true }
 		name := widget.TextInput{Field: &a.rename.field, Placeholder: s.ownTitle(), OnSubmit: func(string) { finish(true) }}
+		if !a.rename.begun {
+			a.rename.begun = true
+			cx.Focus(renameKey)
+		}
 		return row.Add(name.Node(cx, renameKey).Grow(1)).OnKey(func(ev input.Event) bool {
 			if ev.Key != input.KeyEscape {
 				return false
@@ -288,8 +297,12 @@ func (a *App) showMenu(cx *ui.Ctx, open *menu) {
 	dismiss := func() { a.menu, a.focusTerminal = nil, true }
 	var items []widget.MenuItem
 	if s := open.session; s != nil {
+		rename := "" // the key is for the session in the window
+		if s == a.current {
+			rename = a.keys[keys.RenameSession].Symbols()
+		}
 		items = []widget.MenuItem{
-			{Label: "Rename…", Run: func() { a.startRenaming(s) }},
+			{Label: "Rename…", Shortcut: rename, Run: func() { a.startRenaming(s) }},
 			{Label: "Close", Run: func() { a.close(s) }},
 		}
 	} else if m := a.find(open.host); m != nil {
@@ -306,8 +319,11 @@ func (a *App) hostItems(cx *ui.Ctx, m machine, onlyNew bool) []widget.MenuItem {
 		k := kind(i)
 		_, ok := a.can(&m, k)
 		it := widget.MenuItem{Label: "New " + strings.ToLower(kinds[k].name), Disabled: !ok, Icon: menuIcon(kinds[k].icon), Run: func() { a.open(&m, k) }}
-		if k == chatKind {
+		switch {
+		case k == chatKind:
 			it.Shortcut = "Later"
+		case k == terminalKind && m.Name == a.selected:
+			it.Shortcut = a.keys[keys.NewTerminal].Symbols()
 		}
 		items = append(items, it)
 	}
