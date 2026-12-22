@@ -49,7 +49,15 @@ cp -R "$src" "$new/Charon.app"
 chmod -R u+w "$new"
 /usr/bin/security unlock-keychain -p charon "$chain"
 hash=$(/usr/bin/openssl x509 -in "$keys/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
-/usr/bin/codesign --force --timestamp=none --sign "$hash" --keychain "$chain" "$new/Charon.app" 2>/dev/null
+# Before macOS 27, codesign only finds keys in the keychains on the user's list.
+# Give it a home of its own to keep that list in, and leave the real one be.
+mkdir -p "$keys/home/Library/Preferences"
+export HOME="$keys/home"
+/usr/bin/security list-keychains -d user -s "$chain"
+if ! said=$(/usr/bin/codesign --force --timestamp=none --sign "$hash" --keychain "$chain" "$new/Charon.app" 2>&1); then
+  printf '%s\n' "$said" >&2
+  exit 1
+fi
 /usr/bin/codesign --verify "$new/Charon.app"
 rm -rf "$app"
 mv "$new/Charon.app" "$app"
