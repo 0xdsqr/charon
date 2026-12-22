@@ -286,10 +286,11 @@ func (a *App) overlays(cx *ui.Ctx, t *theme.Theme) {
 
 // menu is one that is open in the sidebar.
 type menu struct {
-	host    string
-	session *session // or nil for the host's own
-	onlyNew bool     // only what can be opened
-	at      geom.Point
+	host     string
+	session  *session // or nil for the host's own
+	onlyNew  bool     // only what can be opened
+	fromKeys bool     // opened from the keyboard, so Return takes the first item
+	at       geom.Point
 }
 
 func (a *App) showMenu(cx *ui.Ctx, open *menu) {
@@ -309,7 +310,7 @@ func (a *App) showMenu(cx *ui.Ctx, open *menu) {
 		items = a.hostItems(cx, *m, open.onlyNew)
 	}
 	cx.Overlay(ui.Overlay{At: geom.Rect{X: open.at.X, Y: open.at.Y}, Place: ui.Below, OnDismiss: dismiss}, func() *ui.Node {
-		return widget.Menu{Width: 210, Items: items}.Node(cx, "machine-menu", done)
+		return widget.Menu{Width: 210, Items: items, StartFirst: open.fromKeys}.Node(cx, "machine-menu", done)
 	})
 }
 

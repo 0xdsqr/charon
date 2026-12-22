@@ -43,7 +43,13 @@ func Run(store config.Store) error {
 		now := func(fn func()) { fn() }
 		b.Go, b.Post = now, now
 	}
-	a := New(b)
+	var a *App
+	b.KeysChanged = func() {
+		if win != nil {
+			platform.SetCommands(a.commands(redraw))
+		}
+	}
+	a = New(b)
 	// Ask while the window opens, so that the answer is usually there for the
 	// first frame.
 	a.Refresh()
@@ -53,6 +59,7 @@ func Run(store config.Store) error {
 		Commands: a.commands(redraw),
 		Ready: func(w *platform.Window) {
 			win = w
+			b.KeysChanged() // they may have while the window opened
 			go func() {
 				for range time.Tick(pollEvery) {
 					platform.Post(a.Refresh)

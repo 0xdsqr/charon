@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"os"
 	"testing"
 
 	"github.com/0xdsqr/charon/internal/keys"
@@ -29,6 +30,24 @@ func TestEveryActionDoesSomething(t *testing.T) {
 	}
 }
 
+func TestKeysFollowTheConfiguration(t *testing.T) {
+	d := start(t, `{}`)
+	write := func(conf, want string, rekeyed int) {
+		t.Helper()
+		if err := os.WriteFile(d.store.Config, []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d.Refresh()
+		if got := d.App.keys[keys.Refresh].String(); got != want || d.rekeyed != rekeyed {
+			t.Errorf("%s: refresh is %q after %d changes, want %q after %d", conf, got, d.rekeyed, want, rekeyed)
+		}
+	}
+	write(`{}`, "cmd+r", 0)
+	write(`{"keys":{"refresh":"cmd+e"}}`, "cmd+e", 1)
+	write(`{"keys":`, "cmd+e", 1)
+	write(`{}`, "cmd+r", 2)
+}
+
 func TestActions(t *testing.T) {
 	d := start(t, `{"machines":{"gateway":{},"studio":{}}}`)
 	d.broken()
@@ -38,7 +57,6 @@ func TestActions(t *testing.T) {
 	do(keys.RenameSession) // there is none
 	d.click("machine:studio")
 	do(keys.NewSession)
-	key(input.KeyArrowDown)
 	key(input.KeyEnter)
 	if len(d.sessions) != 1 || d.sessions[0].host != "studio" || d.sessions[0].kind != terminalKind {
 		t.Fatalf("opened %+v", d.sessions)

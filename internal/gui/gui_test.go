@@ -39,6 +39,7 @@ type driver struct {
 	screens []*fakeScreen
 	ended   func(error)
 	clip    string
+	rekeyed int
 }
 
 // start opens a window on a real store in a temporary folder, with conf as
@@ -58,7 +59,7 @@ func start(t *testing.T, conf string) *driver {
 			{ID: "3", Name: "attic", Host: "attic"},
 			{ID: "4", Name: "gateway", Host: "gateway", Kind: tailnet.Linux, Online: true},
 		}, d.tailErr
-	}, After: func(time.Duration, func()) {}, Watch: func(m *tailnet.Machine, ended func(error)) (Screen, error) {
+	}, After: func(time.Duration, func()) {}, KeysChanged: func() { d.rekeyed++ }, Watch: func(m *tailnet.Machine, ended func(error)) (Screen, error) {
 		s := &fakeScreen{m: m}
 		d.screens, d.ended = append(d.screens, s), ended
 		return s, nil

@@ -4,6 +4,7 @@ package gui
 
 import (
 	"context"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -37,6 +38,8 @@ type Backend struct {
 	Watch func(m *tailnet.Machine, ended func(error)) (Screen, error)
 	// Terminal runs cmd in a terminal; see [term.Start].
 	Terminal func(cmd *exec.Cmd, changed func(), ended func(error)) (*term.Session, error)
+	// KeysChanged puts the actions' new keys in the menus.
+	KeysChanged func()
 	// OpenSettings opens where macOS lets Charon see the screen.
 	OpenSettings func()
 	// After is Post after a while.
@@ -114,7 +117,6 @@ func New(b Backend) *App {
 	a := &App{b: b, checks: map[string]*check{}}
 	a.root = ui.NewRoot(a.view)
 	a.conf, a.confErr = b.Store.Load()
-	// The menus can't change once they are there, so neither do the keys.
 	a.keys, a.keyErr = keys.Resolve(a.conf.Keys)
 	a.join()
 	return a
@@ -176,6 +178,12 @@ func (a *App) check(name string) {
 
 func (a *App) reload() {
 	a.conf, a.confErr = a.b.Store.Load()
+	if a.confErr == nil { // or keep the keys while the file is being mended
+		old := a.keys
+		if a.keys, a.keyErr = keys.Resolve(a.conf.Keys); !maps.Equal(a.keys, old) {
+			a.b.KeysChanged()
+		}
+	}
 	a.join()
 }
 

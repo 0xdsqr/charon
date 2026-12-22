@@ -62,7 +62,7 @@ func (a *App) NewSession() {
 		f := n.Frame()
 		at = geom.Point{X: f.X, Y: f.Y + f.H}
 	}
-	a.menu = &menu{host: a.selected, onlyNew: true, at: at}
+	a.menu = &menu{host: a.selected, onlyNew: true, fromKeys: true, at: at}
 }
 
 // RenameSession lets the user type a name for the session in the window.
