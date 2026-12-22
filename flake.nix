@@ -31,7 +31,24 @@
     in
     {
       packages.${system} = packages;
-      checks.${system} = import ./nix/checks { inherit self packages treefmt; };
+      checks.${system} = import ./nix/checks {
+        inherit
+          self
+          pkgs
+          packages
+          treefmt
+          ;
+      };
+      apps.${system}.default = {
+        type = "app";
+        # The program inside the app, so that it has its name and icon.
+        program = "${packages.app}/Applications/Charon.app/Contents/MacOS/Charon";
+        meta.description = "Open Charon";
+      };
+
+      darwinModules.default = import ./nix/modules/darwin.nix self;
+      homeModules.default = import ./nix/modules/home.nix self;
+
       devShells.${system}.default = pkgs.callPackage ./nix/devshell.nix { treefmt = treefmt.wrapper; };
       formatter.${system} = treefmt.wrapper;
     };

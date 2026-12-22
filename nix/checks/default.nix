@@ -3,10 +3,12 @@
 # workflows.
 {
   self,
+  pkgs,
   packages,
   treefmt,
 }:
 {
   inherit (packages) charon app;
+  modules = pkgs.callPackage ./modules.nix { inherit self; };
   formatting = treefmt.check self;
 }
