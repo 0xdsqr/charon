@@ -67,6 +67,25 @@ func Allowed() bool { return objc.Call[bool](loadCapture().cg.fn("CGPreflightScr
 // screen, if it has not asked before.
 func AskAllowed() { objc.Call[bool](loadCapture().cg.fn("CGRequestScreenCaptureAccess")) }
 
+// AskControl has macOS ask the person at this Mac to let the program use the
+// mouse and keyboard, if it may not already.
+func AskControl() {
+	cg := loadCapture().cg
+	if !objc.Call[bool](cg.fn("CGPreflightPostEventAccess")) {
+		objc.Call[bool](cg.fn("CGRequestPostEventAccess"))
+	}
+}
+
+// InSession reports whether this program runs in a desktop session, rather
+// than from boot or a remote login.
+func InSession() bool {
+	d := loadCapture().cg.fn("CGSessionCopyCurrentDictionary").Call()
+	if d != 0 {
+		load1().release.Call(d)
+	}
+	return d != 0
+}
+
 // capture is a screen being watched.
 type capture struct {
 	size   Size

@@ -54,12 +54,14 @@ let
   } { } { settings.machines.studio.host = "mac-studio"; };
   settings = home.xdg.configFile."charon/config.json".source;
   daemon = darwin.launchd.daemons.charon-host;
+  screen = darwin.launchd.user.agents.charon-screen.serviceConfig;
   app = lib.last darwin.launchd.user.agents.charon.serviceConfig.ProgramArguments;
 in
 assert darwin.environment.systemPackages == home.home.packages;
 assert
   daemon.command == lib.escapeShellArgs home.launchd.agents.charon-host.config.ProgramArguments;
 assert daemon.serviceConfig.UserName == "me";
+assert lib.last screen.ProgramArguments == "screen";
 assert app == lib.last home.launchd.agents.charon.config.ProgramArguments;
 pkgs.runCommand "charon-modules" { } ''
   test -x "${app}/Contents/MacOS/Charon"

@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
+	"path/filepath"
 	"sync"
 	"text/tabwriter"
 
 	"github.com/0xdsqr/charon/internal/config"
 	"github.com/0xdsqr/charon/internal/host"
+	"github.com/0xdsqr/charon/internal/screen"
 	"github.com/0xdsqr/charon/internal/tailnet"
 )
 
@@ -27,6 +30,8 @@ type CLI struct {
 	Check func(ctx context.Context, m tailnet.Machine) error
 	// Host serves this Mac until ctx is done.
 	Host func(ctx context.Context, allow []string, log func(format string, args ...any)) error
+	// Screen shows this Mac's screen for Host until ctx is done.
+	Screen func(ctx context.Context, log func(format string, args ...any)) error
 }
 
 // command is one of the commands; add one to the list in commands.
@@ -39,14 +44,24 @@ func (c *CLI) commands() []command {
 	return []command{
 		{"ls", "list your machines and whether you can connect to them", c.list},
 		{"host", "let your other machines control this Mac", c.serve},
+		{"screen", "show this desktop for a host that was started at boot", c.screen},
 	}
 }
 
 // New returns the commands working on store and the real tailnet.
 func New(store config.Store) *CLI {
+	socket := filepath.Join(filepath.Dir(store.State), "screen.sock")
 	return &CLI{
 		Store: store, Stdout: os.Stdout, Stderr: os.Stderr,
-		Tailnet: tailnet.Load, Host: host.Run,
+		Tailnet: tailnet.Load,
+		Host: func(ctx context.Context, allow []string, log func(format string, args ...any)) error {
+			return host.Run(ctx, allow, func(ctx context.Context, c net.Conn, r io.Reader) error {
+				return screen.Hand(ctx, socket, c, r)
+			}, log)
+		},
+		Screen: func(ctx context.Context, log func(format string, args ...any)) error {
+			return screen.Offer(ctx, socket, log)
+		},
 		Check: func(ctx context.Context, m tailnet.Machine) error { return host.Check(ctx, m.Addr) },
 	}
 }
@@ -91,6 +106,10 @@ func (c *CLI) serve(ctx context.Context) error {
 		return err
 	}
 	return c.Host(ctx, conf.Allow, log.New(c.Stderr, "", log.LstdFlags).Printf)
+}
+
+func (c *CLI) screen(ctx context.Context) error {
+	return c.Screen(ctx, log.New(c.Stderr, "", log.LstdFlags).Printf)
 }
 
 func (c *CLI) list(ctx context.Context) error {

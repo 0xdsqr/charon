@@ -25,7 +25,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/0xdsqr/charon/internal/screen"
 	"github.com/0xdsqr/charon/internal/tailnet"
 )
 
@@ -62,6 +61,10 @@ type answer struct {
 	Screen  bool `json:"screen,omitempty"` // the screen follows, as package screen sends it
 }
 
+// Screen sends this Mac's screen over c, whose other end is read through r,
+// until either is done.
+type Screen func(ctx context.Context, c net.Conn, r io.Reader) error
+
 // Server lets clients in.
 type Server struct {
 	// Owner is the Tailscale user who may connect, or 0 for none.
@@ -70,9 +73,8 @@ type Server struct {
 	Allow []string
 	// WhoIs identifies a client by its address.
 	WhoIs func(ctx context.Context, addr netip.Addr) (tailnet.Peer, error)
-	// Screen sends this Mac's screen over c, whose other end is read through
-	// r, until either is done. Without it there is no screen to be had.
-	Screen func(ctx context.Context, c net.Conn, r io.Reader) error
+	// Screen shows the screen. Without it there is none to be had.
+	Screen Screen
 	// Log is called with what happens.
 	Log func(format string, args ...any)
 }
@@ -229,10 +231,10 @@ func readLine(r *bufio.Reader, v any) error {
 	return json.Unmarshal(bytes.TrimSpace(line), v)
 }
 
-// Run is charon host: it serves on this Mac's Tailscale address until ctx is
+// Run is charon host: it serves, and shows the screen with show, on this Mac's Tailscale address until ctx is
 // done, waiting for Tailscale when it is not up and following the address if
 // it changes.
-func Run(ctx context.Context, allow []string, log func(format string, args ...any)) error {
+func Run(ctx context.Context, allow []string, show Screen, log func(format string, args ...any)) error {
 	const every = 15 * time.Second
 	var (
 		at   netip.Addr
@@ -251,7 +253,7 @@ func Run(ctx context.Context, allow []string, log func(format string, args ...an
 				at, user = self.Addr, self.User
 				serving, cancel := context.WithCancel(ctx)
 				done := make(chan struct{})
-				s := &Server{Owner: user, Allow: allow, WhoIs: tailnet.WhoIs, Screen: screen.Share, Log: log}
+				s := &Server{Owner: user, Allow: allow, WhoIs: tailnet.WhoIs, Screen: show, Log: log}
 				go func() {
 					defer close(done)
 					if err := s.Serve(serving, l); err != nil {
