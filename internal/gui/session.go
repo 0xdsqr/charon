@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/gesso/svg"
+	"github.com/0xdsqr/gesso/ui"
 )
 
 // kind is what a session is of.
@@ -32,6 +34,7 @@ type session struct {
 	id   uint64
 	host string // its name, or "" for this Mac's own screen, which is not listed
 	kind kind
+	name string // made up until the user changes it, or "" to go by what it runs
 	term *terminal
 	// watch is nil while the screen is not looked at: nothing is sent then.
 	watch *watching
@@ -39,11 +42,43 @@ type session struct {
 
 func (s *session) key() string { return "session:" + strconv.FormatUint(s.id, 10) }
 
-func (s *session) title() string {
+func (s *session) title() string { return cmp.Or(s.name, s.ownTitle()) }
+
+// ownTitle is what the session is called without a name.
+func (s *session) ownTitle() string {
 	if s.kind == terminalKind && s.term.session != nil {
 		return cmp.Or(s.term.session.Title(), kinds[s.kind].name)
 	}
 	return kinds[s.kind].name
+}
+
+// renaming is a session's name being typed in the sidebar.
+type renaming struct {
+	session *session
+	field   ui.TextField
+}
+
+const renameKey = "session-name"
+
+func (a *App) startRenaming(s *session) {
+	a.rename = &renaming{session: s}
+	a.rename.field.SetText(s.title())
+	a.rename.field.SelectAll()
+	a.focusTerminal = false
+	a.root.Focus(renameKey)
+}
+
+// stopRenaming keeps what was typed, or not. Nothing typed gives the session
+// its own title back.
+func (a *App) stopRenaming(keep bool) {
+	s, name := a.rename.session, strings.TrimSpace(a.rename.field.Text())
+	if a.rename = nil; !keep {
+		return
+	}
+	if s.name == "" && name == s.ownTitle() {
+		return // left alone, so it goes on changing by itself
+	}
+	s.name = name
 }
 
 // failed reports whether the session has ended and is only there to say why.
@@ -100,6 +135,9 @@ func (a *App) open(m *machine, k kind) {
 func (a *App) add(host string, k kind) *session {
 	a.sessionCount++
 	s := &session{id: a.sessionCount, host: host, kind: k}
+	if host != "" {
+		s.name = a.newName()
+	}
 	a.sessions = append(a.sessions, s)
 	return s
 }

@@ -60,6 +60,9 @@ func (a *App) startTerminal(s *session, m *machine) {
 func (a *App) terminalView(cx *ui.Ctx, th *theme.Theme, s *session) *ui.Node {
 	c, t, name := th.Color, s.term, s.host
 	bar := a.bar(th, name)
+	if s.name != "" {
+		bar.Add(ui.Label(s.name, th.Type.Body, c.Text))
+	}
 	if t.session == nil {
 		centre := func(n *ui.Node) *ui.Node { return ui.Row(ui.Spacer(), n, ui.Spacer()) }
 		return ui.Col(bar, ui.Spacer(), ui.Col(

@@ -116,6 +116,9 @@ func (a *App) bar(t *theme.Theme, name string) *ui.Node {
 func (a *App) watchView(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
 	c, w := t.Color, s.watch
 	bar := a.bar(t, cmp.Or(s.host, "This Mac"))
+	if s.name != "" {
+		bar.Add(ui.Label(s.name, t.Type.Body, c.Text))
+	}
 	done := func() { a.close(s) }
 	if w.screen == nil {
 		centre := func(n *ui.Node) *ui.Node { return ui.Row(ui.Spacer(), n, ui.Spacer()) }

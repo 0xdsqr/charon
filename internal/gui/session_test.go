@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xdsqr/charon/internal/config"
 	"github.com/0xdsqr/charon/internal/term"
+	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/input"
 )
 
@@ -57,7 +58,7 @@ func TestSessionsUnderHosts(t *testing.T) {
 		t.Errorf("shows %+v", d.current)
 	}
 	d.press(input.ButtonRight, "session:1")
-	d.click("machine-menu:0")
+	d.click("machine-menu:1")
 	if d.current == nil || d.current.id != 2 || len(d.sessions) != 1 {
 		t.Error("closing another session changed the window")
 	}
@@ -109,4 +110,56 @@ func TestSessionsOutliveTheirHostsNames(t *testing.T) {
 	if len(d.sessions) != 0 {
 		t.Error("removing the host left its session")
 	}
+}
+
+func TestRenameSession(t *testing.T) {
+	d := start(t, `{"machines":{"gateway":{}}}`)
+	d.broken()
+	d.click("open:Terminal")
+	d.OpenTerminal()
+	s, other := d.sessions[0], d.sessions[1]
+	key := func(k input.Key) { d.send(input.Event{Kind: input.KeyDown, Key: k}) }
+	rename := func(typed string) {
+		t.Helper()
+		d.press(input.ButtonRight, "session:1")
+		d.click("machine-menu:0")
+		d.typed(typed)
+	}
+	want := func(name string) {
+		t.Helper()
+		if s.title() != name || d.rename != nil {
+			t.Errorf("called %q, want %q; still typing: %v", s.title(), name, d.rename != nil)
+		}
+	}
+	if s.name == "" || s.name == other.name {
+		t.Errorf("they start as %q and %q", s.name, other.name)
+	}
+	rename("logs")
+	key(input.KeyEnter)
+	want("logs")
+	if d.current != other {
+		t.Error("renaming a session showed it")
+	}
+	rename("x")
+	key(input.KeyEscape)
+	want("logs")
+	rename("web")
+	d.click("machine:gateway") // going elsewhere keeps it
+	want("web")
+	rename("")
+	key(input.KeyBackspace)
+	key(input.KeyEnter)
+	want("Terminal")
+	if s.name != "" {
+		t.Error("an empty name was kept")
+	}
+
+	f := d.root.Find("session:1").Frame()
+	p := geom.Point{X: f.X + f.W/2, Y: f.Y + f.H/2}
+	for n := range 2 {
+		d.send(input.Event{Kind: input.MouseDown, Pos: p, Clicks: n + 1}, input.Event{Kind: input.MouseUp, Pos: p, Clicks: n + 1})
+	}
+	d.typed("twice")
+	key(input.KeyEnter)
+	want("twice")
 }

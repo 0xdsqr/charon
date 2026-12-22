@@ -8,6 +8,7 @@ import (
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/gfx"
+	"github.com/0xdsqr/gesso/input"
 	"github.com/0xdsqr/gesso/platform"
 	"github.com/0xdsqr/gesso/svg"
 	"github.com/0xdsqr/gesso/theme"
@@ -40,6 +41,9 @@ var (
 
 func (a *App) view(cx *ui.Ctx) *ui.Node {
 	t := cx.Theme()
+	if a.rename != nil && !cx.Focused(renameKey) {
+		a.stopRenaming(true) // the user went on to something else
+	}
 	open := float32(1)
 	if a.closed {
 		open = 0
@@ -162,12 +166,26 @@ func (a *App) sessionRow(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
 	if s.failed() {
 		ic = c.Warning
 	}
-	row := ui.Row(ui.Icon(kinds[s.kind].icon, 14, ic), ui.Label(s.title(), t.Type.Body, fg).Grow(1))
+	pad := geom.Insets{Left: t.Space.S + 15 + t.Space.S, Right: 2}
+	row := ui.Row(ui.Icon(kinds[s.kind].icon, 14, ic)).Key(key).Gap(t.Space.S).Align(ui.Center).Pad(pad).Radius(t.Radius.M).Bg(bg)
+	if a.rename != nil && a.rename.session == s {
+		finish := func(keep bool) { a.stopRenaming(keep); a.focusTerminal = true }
+		name := widget.TextInput{Field: &a.rename.field, Placeholder: s.ownTitle(), OnSubmit: func(string) { finish(true) }}
+		return row.Add(name.Node(cx, renameKey).Grow(1)).OnKey(func(ev input.Event) bool {
+			if ev.Key != input.KeyEscape {
+				return false
+			}
+			finish(false)
+			return true
+		})
+	}
+	row.Add(ui.Label(s.title(), t.Type.Body, fg).Grow(1))
 	if hovered {
 		row.Add(iconButton(cx, t, closeKey, icClose, func() { a.close(s) }).Tooltip("Close"))
 	}
-	return row.Key(key).Gap(t.Space.S).Align(ui.Center).Pad(geom.Insets{Left: t.Space.S + 15 + t.Space.S, Right: 2}).Radius(t.Radius.M).Bg(bg).
+	return row.
 		OnClick(func() { a.show(s) }).
+		OnDoubleClick(func() { a.startRenaming(s) }).
 		OnContextMenu(func(p geom.Point) { a.menu = &menu{host: s.host, session: s, at: p} })
 }
 
@@ -270,7 +288,10 @@ func (a *App) showMenu(cx *ui.Ctx, open *menu) {
 	dismiss := func() { a.menu, a.focusTerminal = nil, true }
 	var items []widget.MenuItem
 	if s := open.session; s != nil {
-		items = []widget.MenuItem{{Label: "Close", Run: func() { a.close(s) }}}
+		items = []widget.MenuItem{
+			{Label: "Rename…", Run: func() { a.startRenaming(s) }},
+			{Label: "Close", Run: func() { a.close(s) }},
+		}
 	} else if m := a.find(open.host); m != nil {
 		items = a.hostItems(cx, *m, open.onlyNew)
 	}

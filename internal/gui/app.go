@@ -99,6 +99,7 @@ type App struct {
 	focusTerminal bool     // give it the keyboard when it is next drawn
 
 	menu   *menu
+	rename *renaming // or nil
 	form   *form
 	remove string // the machine to confirm removing, or ""
 	failed string // why the last removal did not work
