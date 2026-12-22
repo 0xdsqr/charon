@@ -315,7 +315,7 @@ func TestWatch(t *testing.T) {
 	if d.screens[3].closed != 1 {
 		t.Error("a screen that ended was not closed")
 	}
-	d.click("block:3:close")
+	d.click("close")
 	if d.current != nil || len(d.sessions) != 0 {
 		t.Error("still there")
 	}

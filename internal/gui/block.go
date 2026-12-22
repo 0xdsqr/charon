@@ -4,12 +4,12 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/0xdsqr/charon/internal/keys"
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/svg"
 	"github.com/0xdsqr/gesso/theme"
 	"github.com/0xdsqr/gesso/ui"
-	"github.com/0xdsqr/gesso/widget"
 )
 
 // kind is what a block is.
@@ -219,20 +219,24 @@ func (a *App) sessionView(cx *ui.Ctx, t *theme.Theme, s *session, left float32) 
 		settled -= sidebarWidth + 1
 	}
 	one := len(s.blocks) == 1
-	bar := a.bar(t, s)
+	bar, about := a.bar(t, s), ""
 	if one {
-		a.blockBar(cx, t, bar, s.focus)
-	} else {
-		bar.Add(ui.Spacer())
+		if about = s.focus.state(); about == "" {
+			about = s.focus.title()
+		}
 	}
+	bar.Add(ui.Label(about, t.Type.Small, t.Color.TextMuted).Grow(1))
 	if s.host != "" {
-		key := "add-block"
-		bar.Add(iconButton(cx, t, key, icAdd, func() {
-			f := a.root.Find(key).Frame()
-			a.check(s.host)
-			a.menu = &menu{host: s.host, beside: true, at: geom.Point{X: f.X, Y: f.Y + f.H}}
-		}).Tooltip("Add a block"))
+		bar.Add(
+			iconButton(cx, t, "add-block", icAdd, func() {
+				f := a.root.Find("add-block").Frame()
+				a.check(s.host)
+				a.menu = &menu{host: s.host, beside: true, at: geom.Point{X: f.X, Y: f.Y + f.H}}
+			}).Tooltip("Add a block"),
+			iconButton(cx, t, "settle", icSettle, func() { a.settle(s) }).Tooltip(a.tip("Settle session", keys.SettleSession)),
+		)
 	}
+	bar.Add(iconButton(cx, t, "close", icClose, func() { a.close(s) }).Tooltip(a.tip("Close session", keys.CloseSession)))
 
 	if a.focusTerminal && (s.focus.term == nil || s.focus.term.session == nil) {
 		cx.Focus("") // nothing there takes keys
@@ -283,18 +287,6 @@ func (a *App) bar(t *theme.Theme, s *session) *ui.Node {
 		bar.Add(ui.Label(s.name, t.Type.Body, t.Color.Text))
 	}
 	return bar
-}
-
-// blockBar adds what there is to say and do about a block that is alone.
-func (a *App) blockBar(cx *ui.Ctx, t *theme.Theme, bar *ui.Node, b *block) {
-	about := b.state()
-	if about == "" {
-		about = b.title()
-	}
-	bar.Add(
-		ui.Label(about, t.Type.Small, t.Color.TextMuted).Grow(1),
-		widget.Button{Label: "Close"}.Node(cx, b.key()+":close", func() { a.closeBlock(b) }),
-	)
 }
 
 // blockHead is the top of a block that has others beside it.

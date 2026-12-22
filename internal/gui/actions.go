@@ -18,6 +18,8 @@ func (a *App) actions() map[string]func() {
 		keys.PreviousBlock:   func() { a.stepBlock(-1) },
 		keys.CloseBlock:      a.CloseBlock,
 		keys.RenameSession:   a.RenameSession,
+		keys.SettleSession:   a.SettleSession,
+		keys.CloseSession:    a.CloseSession,
 		keys.AddHost:         a.Add,
 		keys.ToggleSidebar:   a.ToggleSidebar,
 		keys.Refresh:         a.Refresh,
@@ -76,5 +78,19 @@ func (a *App) RenameSession() {
 	if s := a.current; s != nil && s.host != "" {
 		a.closed = false // it is typed in the sidebar
 		a.startRenaming(s)
+	}
+}
+
+// SettleSession puts away the session in the window.
+func (a *App) SettleSession() {
+	if s := a.current; s != nil && s.host != "" {
+		a.settle(s)
+	}
+}
+
+// CloseSession ends the session in the window.
+func (a *App) CloseSession() {
+	if a.current != nil {
+		a.close(a.current)
 	}
 }

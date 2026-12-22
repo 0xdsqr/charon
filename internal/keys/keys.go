@@ -26,6 +26,8 @@ const (
 	PreviousBlock   = "previous-block"
 	CloseBlock      = "close-block"
 	RenameSession   = "rename-session"
+	SettleSession   = "settle-session"
+	CloseSession    = "close-session"
 	AddHost         = "add-host"
 	ToggleSidebar   = "toggle-sidebar"
 	Refresh         = "refresh"
@@ -44,13 +46,15 @@ type Action struct {
 var Actions = []Action{
 	{NewSession, "New Session…", "cmd+n"},
 	{NewTerminal, "New Terminal", "cmd+t"},
-	{NewTerminalLeft, "New Terminal on the Left", "cmd+shift+t"},
+	{NewTerminalLeft, "New Terminal on the Left", "cmd+opt+t"},
 	{NewScreen, "New Screen", "cmd+s"},
-	{NewScreenLeft, "New Screen on the Left", "cmd+shift+s"},
+	{NewScreenLeft, "New Screen on the Left", "cmd+opt+s"},
 	{NextBlock, "Next Block", "cmd+]"},
 	{PreviousBlock, "Previous Block", "cmd+["},
 	{CloseBlock, "Close Block", "cmd+shift+w"},
 	{RenameSession, "Rename Session", "cmd+shift+r"},
+	{SettleSession, "Settle Session", "cmd+shift+s"},
+	{CloseSession, "Close Session", ""},
 	{AddHost, "Add Host…", "cmd+shift+n"},
 	{ToggleSidebar, "Toggle Sidebar", "cmd+b"},
 	{Refresh, "Refresh", "cmd+r"},

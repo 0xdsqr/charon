@@ -104,6 +104,7 @@ type App struct {
 	gridCount     uint64
 	current       *session // in the window; nil shows the selected host
 	focusTerminal bool     // give it the keyboard when it is next drawn
+	settledOpen   bool     // the list of settled sessions
 
 	menu   *menu
 	rename *renaming // or nil

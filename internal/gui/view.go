@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,9 @@ var (
 	icAdd     = icon(`<path d="M12 5v14M5 12h14"/>`)
 	icClose   = icon(`<path d="M7 7l10 10M17 7L7 17"/>`)
 	icBlocks  = icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>`)
+	icSettle  = icon(`<path d="M5 12.5l4.5 4.5L19 7.5"/>`)
+	icRight   = icon(`<path d="M9 6l6 6-6 6"/>`)
+	icDown    = icon(`<path d="M6 9l6 6 6-6"/>`)
 	icLock    = icon(`<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>`)
 	kindIcons = [...]*svg.Icon{
 		tailnet.Mac:   icon(`<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`),
@@ -92,8 +96,16 @@ func (a *App) sidebar(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 	for i := range a.machines {
 		m := &a.machines[i]
 		rows = append(rows, func() *ui.Node { return a.row(cx, t, m) })
-		for _, s := range a.sessionsOn(m.Name) {
+		for _, s := range a.activeOn(m.Name) {
 			rows = append(rows, func() *ui.Node { return a.sessionRow(cx, t, s) })
+		}
+	}
+	if done := a.settled(); len(done) > 0 {
+		rows = append(rows, func() *ui.Node { return a.settledHead(cx, t, len(done)) })
+		for _, s := range done {
+			if a.settledOpen {
+				rows = append(rows, func() *ui.Node { return a.sessionRow(cx, t, s) })
+			}
 		}
 	}
 	var body *ui.Node
@@ -158,13 +170,17 @@ func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
 
 // sessionRow is a session in the sidebar, set in under its host.
 func (a *App) sessionRow(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
-	c, key, closeKey := t.Color, s.key(), s.key()+":close"
+	c, key := t.Color, s.key()
+	closeKey, settleKey := key+":close", key+":settle"
 	bg, fg := gfx.Color{}, c.TextMuted
-	hovered := cx.Hovered(key) || cx.Hovered(closeKey)
+	hovered := cx.Hovered(key) || cx.Hovered(closeKey) || cx.Hovered(settleKey)
 	switch {
 	case s == a.current:
 		bg, fg = c.Selected, c.Text
-	case hovered, a.menu != nil && a.menu.session == s:
+	case s.settled:
+		fg = c.TextSubtle
+	}
+	if s != a.current && (hovered || a.menu != nil && a.menu.session == s) {
 		bg = c.Hover
 	}
 	ic := fg
@@ -172,7 +188,12 @@ func (a *App) sessionRow(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
 		ic = c.Warning
 	}
 	pad := geom.Insets{Left: t.Space.S + 15 + t.Space.S, Right: 2}
-	row := ui.Row(ui.Icon(s.icon(), 14, ic)).Key(key).Gap(t.Space.S).Align(ui.Center).Pad(pad).Radius(t.Radius.M).Bg(bg)
+	if s.settled {
+		pad.Left = t.Space.S
+	}
+	row := ui.Row(ui.Icon(s.icon(), 14, ic)).Key(key).Align(ui.Center).Pad(pad).Radius(t.Radius.M).Bg(bg)
+	gap := func() *ui.Node { return ui.Row().W(t.Space.S) }
+	row.Add(gap())
 	if a.rename != nil && a.rename.session == s {
 		finish := func(keep bool) { a.stopRenaming(keep); a.focusTerminal = true }
 		name := widget.TextInput{Field: &a.rename.field, Placeholder: s.focus.title(), OnSubmit: func(string) { finish(true) }}
@@ -189,13 +210,36 @@ func (a *App) sessionRow(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
 		})
 	}
 	row.Add(ui.Label(s.title(), t.Type.Body, fg).Grow(1))
-	if hovered {
-		row.Add(iconButton(cx, t, closeKey, icClose, func() { a.close(s) }).Tooltip("Close"))
+	switch {
+	case s.settled:
+		row.Add(ui.Label(s.host, t.Type.Small, c.TextSubtle), gap())
+	case hovered:
+		row.Add(iconButton(cx, t, settleKey, icSettle, func() { a.settle(s) }).Tooltip("Settle"))
 	}
+	row.Add(iconButton(cx, t, closeKey, icClose, func() { a.close(s) }).Tooltip("Close"))
 	return row.
 		OnClick(func() { a.show(s) }).
 		OnDoubleClick(func() { a.startRenaming(s) }).
 		OnContextMenu(func(p geom.Point) { a.menu = &menu{host: s.host, session: s, at: p} })
+}
+
+// settledHead opens and closes the list of settled sessions.
+func (a *App) settledHead(cx *ui.Ctx, t *theme.Theme, count int) *ui.Node {
+	const key = "settled"
+	c, chevron := t.Color, icRight
+	if a.settledOpen {
+		chevron = icDown
+	}
+	fg := c.TextSubtle
+	if cx.Hovered(key) {
+		fg = c.Text
+	}
+	return ui.Row(
+		ui.Label("Settled", t.Type.SmallStrong, fg),
+		ui.Label(strconv.Itoa(count), t.Type.Small, c.TextSubtle).Grow(1),
+		ui.Icon(chevron, 14, fg),
+	).Key(key).Gap(t.Space.S).Align(ui.Center).Pad(geom.Insets{Left: t.Space.S, Right: t.Space.S + 1}).
+		OnClick(func() { a.settledOpen = !a.settledOpen })
 }
 
 // content is the selected host, with what can be opened on it.
@@ -299,13 +343,18 @@ func (a *App) showMenu(cx *ui.Ctx, open *menu) {
 	dismiss := func() { a.menu, a.focusTerminal = nil, true }
 	var items []widget.MenuItem
 	if s := open.session; s != nil {
-		rename := "" // the key is for the session in the window
+		rename, settle := "", "" // the keys are for the session in the window
 		if s == a.current {
 			rename = a.keys[keys.RenameSession].Symbols()
+			settle = a.keys[keys.SettleSession].Symbols()
 		}
 		items = []widget.MenuItem{
 			{Label: "Rename…", Shortcut: rename, Run: func() { a.startRenaming(s) }},
+			{Label: "Settle", Shortcut: settle, Run: func() { a.settle(s) }},
 			{Label: "Close", Run: func() { a.close(s) }},
+		}
+		if s.settled {
+			items[1] = widget.MenuItem{Label: "Take back", Run: func() { a.show(s) }}
 		}
 	} else if m := a.find(open.host); m != nil {
 		items = a.hostItems(cx, *m, open)

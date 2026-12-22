@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/0xdsqr/charon/internal/config"
+	"github.com/0xdsqr/charon/internal/keys"
 	"github.com/0xdsqr/charon/internal/term"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/input"
@@ -53,12 +54,12 @@ func TestSessionsUnderHosts(t *testing.T) {
 	}
 
 	// Closing one shows its neighbour, and then the host.
-	d.click("block:3:close")
+	d.click("close")
 	if d.current == nil || d.current.id != 2 {
 		t.Errorf("shows %+v", d.current)
 	}
 	d.press(input.ButtonRight, "session:1")
-	d.click("machine-menu:1")
+	d.click("machine-menu:2")
 	if d.current == nil || d.current.id != 2 || len(d.sessions) != 1 {
 		t.Error("closing another session changed the window")
 	}
@@ -98,7 +99,7 @@ func TestSessionsOutliveTheirHostsNames(t *testing.T) {
 	d.Refresh()
 	d.want("gateway2", "studio")
 	d.root.Draw(d.c)
-	d.click("block:2:close")
+	d.click("close")
 	d.Refresh()
 	d.want("gateway2")
 
@@ -162,4 +163,54 @@ func TestRenameSession(t *testing.T) {
 	d.typed("twice")
 	key(input.KeyEnter)
 	want("twice")
+}
+
+func TestSettle(t *testing.T) {
+	d := start(t, `{"machines":{"gateway":{},"studio":{}}}`)
+	d.broken()
+	for range 3 {
+		d.open(d.find("gateway"), terminalKind)
+	}
+	d.open(d.find("studio"), screenKind)
+	d.root.Draw(d.c)
+
+	d.Do(keys.SettleSession)
+	if d.current != nil || d.selected != "studio" || d.screens[0].closed != 1 {
+		t.Error("the settled screen is still in the window")
+	}
+	d.hover("session:2")
+	d.click("session:2:settle")
+	d.listed("machine:gateway", "session:1", "session:3", "machine:studio", "settled")
+	if d.root.Find("session:2") != nil || d.root.Find("session:4") != nil {
+		t.Error("settled sessions are listed before they are asked for")
+	}
+	d.click("settled")
+	d.listed("settled", "session:2", "session:4") // the last one first
+
+	d.click("session:1")
+	d.click("settle")
+	if d.current == nil || d.current.id != 3 {
+		t.Error("the one beside it did not take its place")
+	}
+	d.click("session:4")
+	if d.current == nil || d.current.id != 4 || len(d.screens) != 2 {
+		t.Error("the screen did not come back")
+	}
+	d.listed("machine:gateway", "session:3", "machine:studio", "session:4", "settled", "session:1", "session:2")
+
+	// A settled session can be closed for good, and keeps its host.
+	d.click("session:2:close")
+	if err := os.WriteFile(d.store.Config, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.Do(keys.CloseSession)
+	d.click("session:3")
+	d.Do(keys.CloseSession)
+	d.Refresh()
+	d.want("gateway")
+	d.root.Draw(d.c)
+	d.click("session:1")
+	d.Do(keys.CloseSession)
+	d.Refresh()
+	d.want()
 }

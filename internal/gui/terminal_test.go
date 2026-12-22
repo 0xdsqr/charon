@@ -91,7 +91,7 @@ func TestTerminal(t *testing.T) {
 	if err := <-ended; term.Failure(err) != "4" {
 		t.Errorf("ended with %v", err)
 	}
-	d.click("block:1:close")
+	d.click("close")
 	if len(d.sessions) != 0 {
 		t.Error("did not close")
 	}
@@ -102,7 +102,7 @@ func TestTerminalThatCannotStart(t *testing.T) {
 	d.b.Terminal = func(*exec.Cmd, func(), func(error)) (*term.Session, error) { return nil, errors.New("no") }
 	d.click("open:Terminal")
 	d.root.Draw(d.c)
-	d.click("block:1:close")
+	d.click("close")
 	if len(d.sessions) != 0 {
 		t.Error("did not close")
 	}
