@@ -47,6 +47,7 @@ assert
 assert app == lib.last home.launchd.agents.charon.config.ProgramArguments;
 pkgs.runCommand "charon-modules" { } ''
   test -x "${app}/Contents/MacOS/Charon"
+  test -x "${lib.head home.home.packages}/bin/charon"
   test -s "${app}/Contents/Resources/AppIcon.icns"
   ${lib.getExe jq} -e '. == {network: "tailscale", host: {allow: []}, machines: {studio: {host: "mac-studio", open: "screen"}}}' ${settings}
   touch "$out"
