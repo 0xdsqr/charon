@@ -1,11 +1,27 @@
-# The launchd job that opens the app at login.
-package: {
-  ProgramArguments = [
-    "/usr/bin/open"
-    "-a"
-    "${package}/Applications/Charon.app"
-  ];
-  RunAtLoad = true;
-  ProcessType = "Interactive";
-  LimitLoadToSessionType = "Aqua";
+# The launchd jobs: open is the window at login, and host is charon host.
+package:
+let
+  # Both need the logged-in user's screen.
+  session = {
+    RunAtLoad = true;
+    ProcessType = "Interactive";
+    LimitLoadToSessionType = "Aqua";
+  };
+in
+{
+  open = session // {
+    ProgramArguments = [
+      "/usr/bin/open"
+      "-a"
+      "${package}/Applications/Charon.app"
+    ];
+  };
+  host = session // {
+    ProgramArguments = [
+      "${package}/Applications/Charon.app/Contents/MacOS/Charon"
+      "host"
+    ];
+    KeepAlive = true;
+
+  };
 }

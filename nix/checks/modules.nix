@@ -22,6 +22,7 @@ let
           config.programs.charon = {
             enable = true;
             launchAtLogin = true;
+            host.enable = true;
           }
           // extra;
         }
@@ -40,10 +41,13 @@ let
   app = lib.last darwin.launchd.user.agents.charon.serviceConfig.ProgramArguments;
 in
 assert darwin.environment.systemPackages == home.home.packages;
+assert
+  darwin.launchd.user.agents.charon-host.serviceConfig.ProgramArguments
+  == home.launchd.agents.charon-host.config.ProgramArguments;
 assert app == lib.last home.launchd.agents.charon.config.ProgramArguments;
 pkgs.runCommand "charon-modules" { } ''
   test -x "${app}/Contents/MacOS/Charon"
   test -s "${app}/Contents/Resources/AppIcon.icns"
-  ${lib.getExe jq} -e '. == {network: "tailscale", machines: {studio: {host: "mac-studio", open: "screen"}}}' ${settings}
+  ${lib.getExe jq} -e '. == {network: "tailscale", host: {allow: []}, machines: {studio: {host: "mac-studio", open: "screen"}}}' ${settings}
   touch "$out"
 ''

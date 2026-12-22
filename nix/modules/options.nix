@@ -14,4 +14,6 @@
   };
 
   launchAtLogin = lib.mkEnableOption "opening Charon when you log in";
+
+  host.enable = lib.mkEnableOption "letting your other machines control this Mac";
 }

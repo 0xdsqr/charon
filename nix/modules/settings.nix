@@ -14,6 +14,12 @@ lib.mkOption {
           default = "tailscale";
           description = "Whether to connect only to machines on the tailnet, or to any host.";
         };
+        host.allow = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          example = [ "friend@example.com" ];
+          description = "Tailscale logins that may control this Mac, besides its own user.";
+        };
         machines = lib.mkOption {
           default = { };
           description = "The machines in the sidebar, by name.";

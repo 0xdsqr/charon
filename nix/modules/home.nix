@@ -21,6 +21,7 @@ self:
 }:
 let
   cfg = config.programs.charon;
+  agents = import ./agent.nix cfg.package;
   json = pkgs.formats.json { };
 in
 {
@@ -33,9 +34,15 @@ in
     xdg.configFile."charon/config.json" = lib.mkIf (cfg.settings != null) {
       source = json.generate "charon-config.json" cfg.settings;
     };
-    launchd.agents.charon = lib.mkIf cfg.launchAtLogin {
-      enable = true;
-      config = import ./agent.nix cfg.package;
+    launchd.agents = {
+      charon = lib.mkIf cfg.launchAtLogin {
+        enable = true;
+        config = agents.open;
+      };
+      charon-host = lib.mkIf cfg.host.enable {
+        enable = true;
+        config = agents.host;
+      };
     };
   };
 }
