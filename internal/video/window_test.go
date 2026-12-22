@@ -10,6 +10,13 @@ func TestWindow(t *testing.T) {
 	for range 200 {
 		w.took(30 * time.Millisecond)
 	}
+	if w.size != 3 {
+		t.Errorf("the window became %d with nothing waiting", w.size)
+	}
+	for range 200 {
+		w.short = true
+		w.took(30 * time.Millisecond)
+	}
 	if w.size != maxWindow {
 		t.Errorf("the window is %d on a clear network, want %d", w.size, maxWindow)
 	}

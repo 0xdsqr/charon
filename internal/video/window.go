@@ -14,6 +14,9 @@ type window struct {
 	best time.Duration       // the quickest a frame has been acknowledged lately
 	acks int                 // since the size last changed
 	seen int
+	// short is set when a picture had to wait for room. Growing would do
+	// nothing for it otherwise but let more pile up later.
+	short bool
 }
 
 func (w *window) room() bool { return len(w.sent) < w.size }
@@ -39,9 +42,10 @@ func (w *window) took(d time.Duration) {
 	}
 	w.acks = 0
 	switch {
-	case d > 2*w.best+20*time.Millisecond:
+	case d > w.best+w.best/2+8*time.Millisecond:
 		w.size = max(w.size-1, minWindow)
-	case d < w.best+w.best/2+8*time.Millisecond:
+	case w.short && d < w.best+w.best/4+4*time.Millisecond:
 		w.size = min(w.size+1, maxWindow)
+		w.short = false
 	}
 }

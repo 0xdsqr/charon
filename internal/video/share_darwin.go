@@ -109,6 +109,12 @@ func (a *api) drop(p picture) {
 	}
 }
 
+func (s *Share) has() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting.buffer != 0
+}
+
 func (s *Share) take() picture {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -178,7 +184,9 @@ func (s *Share) run(ctx context.Context, c *capture, enc *encoder) {
 		return err
 	}
 	for {
-		if w.room() {
+		if !w.room() {
+			w.short = w.short || s.has()
+		} else {
 			if p := s.take(); p.buffer != 0 {
 				a.drop(last)
 				last = p

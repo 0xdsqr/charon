@@ -114,7 +114,7 @@ func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
 		fg, ic, dot = c.TextSubtle, c.TextSubtle, c.Border
 	}
 	switch {
-	case m.Name == a.selected:
+	case m.Name == a.selected && (a.watched == nil || a.watched.id != thisMacID):
 		bg = c.Selected
 	case cx.Hovered(m.key), m.Name == a.menu:
 		bg = c.Hover
