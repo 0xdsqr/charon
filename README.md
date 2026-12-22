@@ -2,7 +2,7 @@
 
 A Mac app for getting to your other machines, named after the ferryman who carries you to the other side. Built with [gesso](https://github.com/0xdsqr/gesso).
 
-So far it lists the machines on your [Tailscale](https://tailscale.com) network in a sidebar, which ⌘B closes and opens.
+So far it is a window with an empty sidebar, which ⌘B closes and opens.
 
 ```sh
 nix build                                    # result/Applications/Charon.app
