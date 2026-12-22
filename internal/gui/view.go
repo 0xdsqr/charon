@@ -50,9 +50,13 @@ func (a *App) view(cx *ui.Ctx) *ui.Node {
 			ui.Row().W(1).Bg(t.Color.Divider),
 		)
 	}
-	if a.watched != nil {
+	m := a.find(a.selected)
+	switch {
+	case a.watched != nil:
 		page.Add(a.watchView(cx, t))
-	} else {
+	case m != nil && a.terminals[m.Name] != nil:
+		page.Add(a.terminalView(cx, t, m, a.terminals[m.Name]))
+	default:
 		page.Add(a.content(cx, t))
 	}
 	a.overlays(cx, t)
@@ -143,6 +147,7 @@ func (a *App) content(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 		about += ", " + s
 	}
 	words := ui.Col(centre(ui.Label(m.Name, t.Type.Title, c.Text)), centre(ui.Label(about, t.Type.Body, c.TextMuted))).Gap(t.Space.XS)
+	buttons := ui.Row().Gap(t.Space.S)
 	if m.status == online && m.tail != nil {
 		if k := a.checks[m.tail.ID]; k != nil && k.done {
 			s, col := "Ready to connect", c.Success
@@ -151,10 +156,18 @@ func (a *App) content(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 			}
 			words.Add(centre(ui.Label(s, t.Type.Body, col)))
 			if k.err == nil {
-				words.Add(centre(widget.Button{Label: "Connect", Kind: widget.Primary}.Node(cx, "connect", func() { a.watch(m) })).Pad(geom.Insets{Top: t.Space.M}))
+				buttons.Add(widget.Button{Label: "Connect", Kind: widget.Primary}.Node(cx, "connect", func() { a.watch(m) }))
 			}
 		}
 	}
+	if canTerminal(m) {
+		b := widget.Button{Label: "Terminal"}
+		if m.Open == config.Terminal {
+			b = widget.Button{Label: "Connect", Kind: widget.Primary}
+		}
+		buttons.Add(b.Node(cx, "terminal-open", func() { a.openTerminal(m) }))
+	}
+	words.Add(centre(buttons).Pad(geom.Insets{Top: t.Space.M}))
 	return col.Add(
 		ui.Spacer(),
 		words,

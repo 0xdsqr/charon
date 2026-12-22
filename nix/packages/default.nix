@@ -1,6 +1,15 @@
-{ pkgs, gesso }:
+{
+  pkgs,
+  gesso,
+  ghostty,
+}:
 rec {
-  charon = pkgs.callPackage ./charon.nix { };
+  # Ghostty's own recipe, from the source that flake.nix pins.
+  libghostty-vt = pkgs.callPackage "${ghostty}/nix/libghostty-vt.nix" {
+    revision = ghostty.shortRev;
+    optimize = "ReleaseFast";
+  };
+  charon = pkgs.callPackage ./charon.nix { inherit libghostty-vt; };
   # The app, and the program inside it as the charon command.
   app =
     (gesso.lib.macApp pkgs {

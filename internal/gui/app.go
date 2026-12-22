@@ -4,11 +4,13 @@ package gui
 
 import (
 	"context"
+	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/0xdsqr/charon/internal/config"
 	"github.com/0xdsqr/charon/internal/tailnet"
+	"github.com/0xdsqr/charon/internal/term"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/ui"
 )
@@ -32,6 +34,8 @@ type Backend struct {
 	// Watch opens a machine's screen in the window, or this Mac's own if m is
 	// nil. It calls ended, on any goroutine, if the screen stops by itself.
 	Watch func(m *tailnet.Machine, ended func(error)) (Screen, error)
+	// Terminal runs cmd in a terminal; see [term.Start].
+	Terminal func(cmd *exec.Cmd, changed func(), ended func(error)) (*term.Session, error)
 	// OpenSettings opens where macOS lets Charon see the screen.
 	OpenSettings func()
 	// After is Post after a while.
@@ -89,6 +93,10 @@ type App struct {
 	checks   map[string]*check // by tailnet ID
 	watched  *watching         // or nil
 
+	terminals     map[string]*terminal // by the machine's name
+	terminalCount uint64
+	focusTerminal bool // give it the keyboard when it is next drawn
+
 	menu   string // the machine whose menu is open, or ""
 	menuAt geom.Point
 	form   *form
@@ -99,7 +107,7 @@ type App struct {
 // New returns the window's state, with the machines read from the store.
 // Call Refresh to ask the tailnet about them.
 func New(b Backend) *App {
-	a := &App{b: b, checks: map[string]*check{}}
+	a := &App{b: b, checks: map[string]*check{}, terminals: map[string]*terminal{}}
 	a.root = ui.NewRoot(a.view)
 	a.conf, a.confErr = b.Store.Load()
 	a.join()
@@ -137,6 +145,7 @@ func (a *App) choose(name string) {
 	if m := a.find(name); a.watched != nil && (m == nil || m.tail == nil || m.tail.ID != a.watched.id) {
 		a.StopWatching()
 	}
+	a.focusTerminal = true
 	a.check()
 }
 
@@ -299,6 +308,7 @@ func (a *App) removeNow() {
 		a.failed = err.Error()
 		return
 	}
+	a.closeTerminal(a.remove)
 	a.remove = ""
 	a.reload()
 }

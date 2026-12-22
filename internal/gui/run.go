@@ -27,9 +27,10 @@ func Run(store config.Store) error {
 	}
 	b := Backend{
 		Store: store, Tailnet: tailnet.Load,
-		Check: func(ctx context.Context, m tailnet.Machine) error { return host.Check(ctx, m.Addr) },
-		Go:    func(fn func()) { go fn() },
-		Post:  func(fn func()) { platform.Post(func() { fn(); redraw() }) },
+		Check:    func(ctx context.Context, m tailnet.Machine) error { return host.Check(ctx, m.Addr) },
+		Go:       func(fn func()) { go fn() },
+		Post:     func(fn func()) { platform.Post(func() { fn(); redraw() }) },
+		Terminal: startSession,
 		OpenSettings: func() {
 			platform.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
 		},

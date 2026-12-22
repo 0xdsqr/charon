@@ -2,7 +2,11 @@
   lib,
   buildGoModule,
   go-tools,
+  libghostty-vt,
 }:
+let
+  terminal = "${lib.getLib libghostty-vt}/lib/libghostty-vt.dylib";
+in
 buildGoModule {
   pname = "charon";
   version = "0.1.0";
@@ -20,14 +24,16 @@ buildGoModule {
   # Hash the modules in go.mod whole, not just the packages imported, so that
   # this changes only with go.mod.
   proxyVendor = true;
-  vendorHash = "sha256-I30q3fMl/covzzhBBKeUsGwS5dypFs6h6ipnpeR9YeM=";
+  vendorHash = "sha256-XnpNG4sH55BFmjI9L5i3JDOckrMrcoVbQw64MKQSa/A=";
   subPackages = [ "cmd/charon" ];
   ldflags = [
     "-s"
     "-w"
+    "-X github.com/0xdsqr/charon/internal/vt.library=${terminal}"
   ];
   env = {
     CGO_ENABLED = "0";
+    CHARON_GHOSTTY_VT = terminal; # for the tests
     GOTOOLCHAIN = "local";
   };
 

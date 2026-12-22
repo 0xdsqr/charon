@@ -98,15 +98,21 @@ func describe(s screen.Stats) string {
 	return fmt.Sprintf("%d fps, %.0f ms, %.1f Mbit/s", s.Frames, float64(s.Delay.Microseconds())/1000, float64(s.Bits)/1e6)
 }
 
-// watchView is the screen in the window, or why there is none.
-func (a *App) watchView(cx *ui.Ctx, t *theme.Theme) *ui.Node {
-	c, w := t.Color, a.watched
+// bar is the top of the window beside the sidebar, with room for more after
+// the name.
+func (a *App) bar(t *theme.Theme, name string) *ui.Node {
 	left := t.Space.L
 	if a.closed {
 		left = 73 + 28 + 2*t.Space.L // past the window controls and the sidebar's
 	}
-	bar := ui.Row(ui.Label(w.name, t.Type.Strong, c.Text)).H(titleBar).Gap(t.Space.M).Align(ui.Center).
+	return ui.Row(ui.Label(name, t.Type.Strong, t.Color.Text)).H(titleBar).Gap(t.Space.M).Align(ui.Center).
 		Pad(geom.Insets{Left: left, Right: t.Space.L}).DragWindow()
+}
+
+// watchView is the screen in the window, or why there is none.
+func (a *App) watchView(cx *ui.Ctx, t *theme.Theme) *ui.Node {
+	c, w := t.Color, a.watched
+	bar := a.bar(t, w.name)
 	if w.screen == nil {
 		centre := func(n *ui.Node) *ui.Node { return ui.Row(ui.Spacer(), n, ui.Spacer()) }
 		buttons := ui.Row(widget.Button{Label: "Close"}.Node(cx, "watch-close", a.StopWatching)).Gap(t.Space.S)

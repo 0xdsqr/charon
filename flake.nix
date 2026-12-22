@@ -13,6 +13,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.treefmt-nix.follows = "treefmt-nix";
     };
+    # Its terminal, libghostty-vt.
+    ghostty = {
+      url = "github:ghostty-org/ghostty/vt-1.1.0";
+      flake = false;
+    };
   };
 
   outputs =
@@ -21,13 +26,14 @@
       nixpkgs,
       treefmt-nix,
       gesso,
+      ghostty,
     }:
     let
       # gesso opens windows on Apple silicon Macs only for now.
       system = "aarch64-darwin";
       pkgs = nixpkgs.legacyPackages.${system};
       treefmt = (treefmt-nix.lib.evalModule pkgs ./nix/treefmt.nix).config.build;
-      packages = import ./nix/packages { inherit pkgs gesso; };
+      packages = import ./nix/packages { inherit pkgs gesso ghostty; };
     in
     {
       packages.${system} = packages;
@@ -49,7 +55,10 @@
       darwinModules.default = import ./nix/modules/darwin.nix self;
       homeModules.default = import ./nix/modules/home.nix self;
 
-      devShells.${system}.default = pkgs.callPackage ./nix/devshell.nix { treefmt = treefmt.wrapper; };
+      devShells.${system}.default = pkgs.callPackage ./nix/devshell.nix {
+        inherit (packages) libghostty-vt;
+        treefmt = treefmt.wrapper;
+      };
       formatter.${system} = treefmt.wrapper;
     };
 }
