@@ -1,46 +1,211 @@
 package gui
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/0xdsqr/charon/internal/config"
+	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/gfx"
 	"github.com/0xdsqr/gesso/input"
 	"github.com/0xdsqr/gesso/theme"
+	"github.com/0xdsqr/gesso/ui"
 )
 
-func TestToggleSidebar(t *testing.T) {
-	a := New()
-	a.root.SetTheme(theme.For(true, theme.Fallback()))
-	c := gfx.NewCanvas(1040, 680, 1)
-	a.root.Draw(c)
-	button := a.root.Find("sidebar-toggle").Frame()
-	click := func() {
-		p := geom.Point{X: button.X + button.W/2, Y: button.Y + button.H/2}
-		for _, k := range []input.Kind{input.MouseMove, input.MouseDown, input.MouseUp} {
-			a.root.Handle(input.Event{Kind: k, Pos: p, Clicks: 1})
-			a.root.Draw(c)
+type driver struct {
+	*App
+	t       *testing.T
+	c       *gfx.Canvas
+	store   config.Store
+	tailErr error
+	clip    string
+}
+
+// start opens a window on a real store in a temporary folder, with conf as
+// its configuration file.
+func start(t *testing.T, conf string) *driver {
+	t.Helper()
+	dir := t.TempDir()
+	d := &driver{t: t, c: gfx.NewCanvas(1040, 680, 1), store: config.Store{Config: filepath.Join(dir, "config.json"), State: filepath.Join(dir, "machines.json")}}
+	if err := os.WriteFile(d.store.Config, []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := func(fn func()) { fn() }
+	d.App = New(Backend{Store: d.store, Go: now, Post: now, Tailnet: func(context.Context) ([]tailnet.Machine, error) {
+		return []tailnet.Machine{
+			{ID: "1", Name: "laptop", Host: "laptop", Self: true, Online: true},
+			{ID: "2", Name: "studio", Host: "studio", Online: true},
+			{ID: "3", Name: "attic", Host: "attic"},
+			{ID: "4", Name: "gateway", Host: "gateway", Kind: tailnet.Linux, Online: true},
+		}, d.tailErr
+	}})
+	d.root.SetTheme(theme.For(true, theme.Fallback()))
+	d.root.SetClipboard(ui.Clipboard{Get: func() string { return d.clip }, Set: func(s string) { d.clip = s }})
+	d.Refresh()
+	d.root.Draw(d.c)
+	return d
+}
+
+func (d *driver) send(evs ...input.Event) {
+	for _, ev := range evs {
+		d.root.Handle(ev)
+		d.root.Draw(d.c)
+	}
+}
+
+func (d *driver) press(b input.Button, key string) {
+	d.t.Helper()
+	n := d.root.Find(key)
+	if n == nil {
+		d.t.Fatalf("no node %q", key)
+	}
+	f := n.Frame()
+	p := geom.Point{X: f.X + f.W/2, Y: f.Y + f.H/2}
+	d.send(input.Event{Kind: input.MouseMove, Pos: p}, input.Event{Kind: input.MouseDown, Pos: p, Button: b, Clicks: 1}, input.Event{Kind: input.MouseUp, Pos: p, Button: b, Clicks: 1})
+}
+
+func (d *driver) click(key string) { d.t.Helper(); d.press(input.ButtonLeft, key) }
+
+func (d *driver) typed(s string) {
+	for _, r := range s {
+		d.send(input.Event{Kind: input.KeyDown, Key: input.Key(r), Text: string(r)})
+	}
+}
+
+func (d *driver) want(names ...string) {
+	d.t.Helper()
+	var got []string
+	for _, m := range d.machines {
+		got = append(got, m.Name)
+	}
+	if len(got) != len(names) {
+		d.t.Fatalf("machines %q, want %q", got, names)
+	}
+	for i := range got {
+		if got[i] != names[i] {
+			d.t.Fatalf("machines %q, want %q", got, names)
 		}
 	}
+}
+
+func TestToggleSidebar(t *testing.T) {
+	d := start(t, `{}`)
+	button := d.root.Find("sidebar-toggle").Frame()
 	settle := func(open bool) {
 		t.Helper()
-		for start := time.Now(); a.root.Animating() || (a.root.Find("sidebar") != nil) != open; a.root.Draw(c) {
+		for start := time.Now(); d.root.Animating() || (d.root.Find("sidebar") != nil) != open; d.root.Draw(d.c) {
 			if time.Since(start) > 5*time.Second {
 				t.Fatalf("the sidebar never settled, want open = %v", open)
 			}
 		}
 	}
-
 	settle(true)
-	click()
+	d.click("sidebar-toggle")
 	settle(false)
-	if got := a.root.Find("sidebar-toggle").Frame(); got != button {
+	if got := d.root.Find("sidebar-toggle").Frame(); got != button {
 		t.Errorf("the button moved from %v to %v", button, got)
 	}
-	if !a.root.WindowDragAt(geom.Point{X: 500, Y: 20}) {
+	if !d.root.WindowDragAt(geom.Point{X: 500, Y: 20}) {
 		t.Error("the title bar does not drag the window")
 	}
-	click()
+	d.click("sidebar-toggle")
 	settle(true)
+}
+
+func TestAddFromSuggestion(t *testing.T) {
+	d := start(t, `{}`)
+	d.click("add-first")
+	d.typed("stu")
+	d.click("suggest:2")
+	d.click("form-ok")
+	d.want("studio")
+	if m := d.machines[0]; m.Open != config.Screen || m.status != online || d.selected != "studio" || d.form != nil {
+		t.Errorf("%+v, selected %q", m, d.selected)
+	}
+	d.click("add")
+	if d.root.Find("suggest:2") != nil || d.root.Find("suggest:1") != nil {
+		t.Error("suggests a machine that is there already, or this one")
+	}
+	d.click("suggest:4")
+	d.click("form-ok")
+	d.want("gateway", "studio")
+	if m := d.find("gateway"); m.Open != config.Terminal {
+		t.Errorf("a Linux machine opens as %q", m.Open)
+	}
+}
+
+func TestAddByTyping(t *testing.T) {
+	d := start(t, `{}`)
+	d.Add()
+	d.root.Draw(d.c)
+	d.typed("nas")
+	d.send(input.Event{Kind: input.KeyDown, Key: input.KeyEnter})
+	if d.form == nil || d.form.err == "" {
+		t.Fatal("added a host outside the tailnet")
+	}
+	d.want()
+
+	d = start(t, `{"network":"any"}`)
+	d.Add()
+	d.root.Draw(d.c)
+	d.typed("nas.lan")
+	d.send(input.Event{Kind: input.KeyDown, Key: input.KeyEnter})
+	d.want("nas")
+	if m := d.machines[0]; m.Host != "nas.lan" || m.status != unknown {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestEditAndRemove(t *testing.T) {
+	d := start(t, `{}`)
+	if err := d.store.Put("", config.Machine{Name: "attic", Host: "attic", Open: config.Screen}); err != nil {
+		t.Fatal(err)
+	}
+	d.Refresh()
+	d.root.Draw(d.c)
+	d.press(input.ButtonRight, "machine:attic")
+	d.click("machine-menu:0")
+	d.click("form-name")
+	d.typed("2")
+	d.click("form-ok")
+	d.want("attic2")
+	d.press(input.ButtonRight, "machine:attic2")
+	d.click("machine-menu:1")
+	if d.clip != `"attic2" = { host = "attic"; open = "screen"; };` {
+		t.Errorf("copied %s", d.clip)
+	}
+	d.press(input.ButtonRight, "machine:attic2")
+	d.click("machine-menu:3")
+	d.click("remove-ok")
+	d.want()
+}
+
+func TestConfiguredMachinesAreLocked(t *testing.T) {
+	d := start(t, `{"machines":{"studio":{},"old":{"host":"gone"}}}`)
+	d.want("old", "studio")
+	if d.find("old").status != missing {
+		t.Errorf("old is %v", d.find("old").status)
+	}
+	d.press(input.ButtonRight, "machine:studio")
+	d.click("machine-menu:2") // Edit
+	d.click("machine-menu:5") // Remove
+	if d.form != nil || d.remove != "" {
+		t.Error("a configured machine can be changed")
+	}
+}
+
+func TestTailscaleGoesAway(t *testing.T) {
+	d := start(t, `{"machines":{"studio":{}}}`)
+	d.tailErr = errors.New("Tailscale is turned off")
+	d.Refresh()
+	d.root.Draw(d.c)
+	d.want("studio")
+	if d.machines[0].status != unknown {
+		t.Errorf("studio is still %v", d.machines[0].status)
+	}
 }

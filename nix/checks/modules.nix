@@ -4,6 +4,7 @@
   self,
   lib,
   pkgs,
+  jq,
 }:
 let
   any = lib.mkOption {
@@ -11,7 +12,7 @@ let
     default = { };
   };
   eval =
-    module: options:
+    module: options: extra:
     (lib.evalModules {
       specialArgs = { inherit pkgs; };
       modules = [
@@ -21,18 +22,21 @@ let
           config.programs.charon = {
             enable = true;
             launchAtLogin = true;
-          };
+          }
+          // extra;
         }
       ];
     }).config;
   darwin = eval self.darwinModules.default {
     environment.systemPackages = any;
     launchd.user.agents = any;
-  };
+  } { };
   home = eval self.homeModules.default {
     home.packages = any;
     launchd.agents = any;
-  };
+    xdg.configFile = any;
+  } { settings.machines.studio.host = "mac-studio"; };
+  settings = home.xdg.configFile."charon/config.json".content.source;
   app = lib.last darwin.launchd.user.agents.charon.serviceConfig.ProgramArguments;
 in
 assert darwin.environment.systemPackages == home.home.packages;
@@ -40,5 +44,6 @@ assert app == lib.last home.launchd.agents.charon.config.ProgramArguments;
 pkgs.runCommand "charon-modules" { } ''
   test -x "${app}/Contents/MacOS/Charon"
   test -s "${app}/Contents/Resources/AppIcon.icns"
+  ${lib.getExe jq} -e '. == {network: "tailscale", machines: {studio: {host: "mac-studio", open: "screen"}}}' ${settings}
   touch "$out"
 ''
