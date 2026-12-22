@@ -44,6 +44,9 @@ type Machine struct {
 	// Self marks the machine Charon runs on.
 	Self   bool
 	Online bool
+	// User is the Tailscale user the machine belongs to, or 0 for none, as
+	// for a machine with tags.
+	User int64
 	// Host is the name to give ssh: the short name, so that the user's ssh
 	// configuration matches, or the full one for a machine shared from
 	// another tailnet.
@@ -60,17 +63,27 @@ type node struct {
 	OS           string
 	TailscaleIPs []netip.Addr
 	Online       bool
+	UserID       int64
+	Tags         []string
 }
 
 // Load asks Tailscale for the machines it knows.
 func Load(ctx context.Context) ([]Machine, error) {
+	out, err := run(ctx, "status", "--json")
+	if err != nil {
+		return nil, err
+	}
+	return Parse(out)
+}
+
+func run(ctx context.Context, args ...string) ([]byte, error) {
 	bin, err := command()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "status", "--json").Output()
+	out, err := exec.CommandContext(ctx, bin, args...).Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
@@ -78,7 +91,7 @@ func Load(ctx context.Context) ([]Machine, error) {
 		}
 		return nil, fmt.Errorf("tailscale: %w", err)
 	}
-	return Parse(out)
+	return out, nil
 }
 
 // command finds tailscale. An app started from the Finder has a minimal
@@ -149,6 +162,9 @@ func Parse(data []byte) ([]Machine, error) {
 
 func (n *node) machine(suffix string) Machine {
 	m := Machine{ID: n.ID, Name: n.HostName, DNS: strings.TrimSuffix(n.DNSName, "."), OS: n.OS, Online: n.Online}
+	if len(n.Tags) == 0 {
+		m.User = n.UserID
+	}
 	// The DNS label is unique, and the host name need not be: phones all
 	// report "localhost".
 	short, rest, _ := strings.Cut(m.DNS, ".")
@@ -189,4 +205,43 @@ func Find(ms []Machine, host string) *Machine {
 		}
 	}
 	return nil
+}
+
+// Peer is who is at the other end of a connection.
+type Peer struct {
+	// User is their Tailscale user, or 0 when it is not a person's machine.
+	User int64
+	// Login is the user's name, such as "me@example.com".
+	Login string
+	// Machine is the full name of the machine they are on.
+	Machine string
+}
+
+// WhoIs asks Tailscale who has the address addr.
+func WhoIs(ctx context.Context, addr netip.Addr) (Peer, error) {
+	out, err := run(ctx, "whois", "--json", addr.String())
+	if err != nil {
+		return Peer{}, err
+	}
+	return parseWhoIs(out)
+}
+
+func parseWhoIs(data []byte) (Peer, error) {
+	var raw struct {
+		Node struct {
+			Name string
+			User int64
+			Tags []string
+		}
+		UserProfile struct{ LoginName string }
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return Peer{}, fmt.Errorf("tailscale: read whois: %w", err)
+	}
+	p := Peer{Machine: strings.TrimSuffix(raw.Node.Name, ".")}
+	// A machine with tags belongs to no one, whoever set it up.
+	if len(raw.Node.Tags) == 0 {
+		p.User, p.Login = raw.Node.User, raw.UserProfile.LoginName
+	}
+	return p, nil
 }

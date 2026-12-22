@@ -76,3 +76,14 @@ func TestParseNotRunning(t *testing.T) {
 		t.Error("bad JSON: no error")
 	}
 }
+
+func TestParseWhoIs(t *testing.T) {
+	p, err := parseWhoIs([]byte(`{"Node":{"Name":"web.tail1.ts.net.","User":7},"UserProfile":{"LoginName":"me@example.com"}}`))
+	if want := (Peer{User: 7, Login: "me@example.com", Machine: "web.tail1.ts.net"}); err != nil || p != want {
+		t.Errorf("%+v, %v", p, err)
+	}
+	p, err = parseWhoIs([]byte(`{"Node":{"Name":"ci.","User":7,"Tags":["tag:ci"]},"UserProfile":{"LoginName":"me@example.com"}}`))
+	if err != nil || p.User != 0 || p.Login != "" {
+		t.Errorf("a tagged machine is %+v, %v", p, err)
+	}
+}
