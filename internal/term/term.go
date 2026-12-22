@@ -47,9 +47,10 @@ func Shell() *exec.Cmd {
 }
 
 // SSH is the command for a shell on another machine. host is as the user's
-// ssh configuration knows it.
+// ssh configuration knows it. Machines that accept COLORTERM learn from it that
+// they can use every colour; ssh passes TERM on by itself.
 func SSH(host string) *exec.Cmd {
-	return exec.Command("/usr/bin/ssh", "-t", "-o", "ServerAliveInterval=15", "--", host)
+	return exec.Command("/usr/bin/ssh", "-t", "-o", "ServerAliveInterval=15", "-o", "SendEnv=COLORTERM", "--", host)
 }
 
 // environ is what programs in the terminal see. Apps opened from the Finder
