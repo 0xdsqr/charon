@@ -17,13 +17,19 @@ import (
 
 // The names of the actions, as they are in the configuration.
 const (
-	NewSession    = "new-session"
-	NewTerminal   = "new-terminal"
-	RenameSession = "rename-session"
-	AddHost       = "add-host"
-	ToggleSidebar = "toggle-sidebar"
-	Refresh       = "refresh"
-	ShowThisMac   = "show-this-mac"
+	NewSession      = "new-session"
+	NewTerminal     = "new-terminal"
+	NewTerminalLeft = "new-terminal-left"
+	NewScreen       = "new-screen"
+	NewScreenLeft   = "new-screen-left"
+	NextBlock       = "next-block"
+	PreviousBlock   = "previous-block"
+	CloseBlock      = "close-block"
+	RenameSession   = "rename-session"
+	AddHost         = "add-host"
+	ToggleSidebar   = "toggle-sidebar"
+	Refresh         = "refresh"
+	ShowThisMac     = "show-this-mac"
 )
 
 // Action is something the window does.
@@ -38,6 +44,12 @@ type Action struct {
 var Actions = []Action{
 	{NewSession, "New Session…", "cmd+n"},
 	{NewTerminal, "New Terminal", "cmd+t"},
+	{NewTerminalLeft, "New Terminal on the Left", "cmd+shift+t"},
+	{NewScreen, "New Screen", "cmd+s"},
+	{NewScreenLeft, "New Screen on the Left", "cmd+shift+s"},
+	{NextBlock, "Next Block", "cmd+]"},
+	{PreviousBlock, "Previous Block", "cmd+["},
+	{CloseBlock, "Close Block", "cmd+shift+w"},
 	{RenameSession, "Rename Session", "cmd+shift+r"},
 	{AddHost, "Add Host…", "cmd+shift+n"},
 	{ToggleSidebar, "Toggle Sidebar", "cmd+b"},

@@ -58,7 +58,7 @@ func TestActions(t *testing.T) {
 	d.click("machine:studio")
 	do(keys.NewSession)
 	key(input.KeyEnter)
-	if len(d.sessions) != 1 || d.sessions[0].host != "studio" || d.sessions[0].kind != terminalKind {
+	if len(d.sessions) != 1 || d.sessions[0].host != "studio" || d.sessions[0].focus.kind != terminalKind {
 		t.Fatalf("opened %+v", d.sessions)
 	}
 
@@ -82,18 +82,19 @@ func TestActions(t *testing.T) {
 
 	do(keys.AddHost)
 	do(keys.NewTerminal)
-	if d.form == nil || len(d.sessions) != 1 {
+	if d.form == nil || len(d.current.blocks) != 1 {
 		t.Error("opened a terminal behind a dialog")
 	}
 	d.form = nil
 	do(keys.NewTerminal)
-	if len(d.sessions) != 2 {
-		t.Error("no new terminal")
+	if len(d.sessions) != 1 || len(d.current.blocks) != 2 {
+		t.Error("no terminal beside the first")
 	}
 
 	// It scrolls to a session that is out of sight.
 	for range 40 {
-		do(keys.NewTerminal)
+		do(keys.NewSession)
+		key(input.KeyEnter)
 	}
 	if n := d.root.Find(d.current.key()); n == nil || n.Frame().Y > 680-rowHeight {
 		t.Error("the new session is out of sight")

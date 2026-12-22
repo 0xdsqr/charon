@@ -100,6 +100,7 @@ type App struct {
 
 	sessions      []*session // in the order they were opened
 	sessionCount  uint64
+	blockCount    uint64
 	gridCount     uint64
 	current       *session // in the window; nil shows the selected host
 	focusTerminal bool     // give it the keyboard when it is next drawn

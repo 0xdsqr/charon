@@ -9,13 +9,19 @@ import (
 // actions is what each of [keys.Actions] does.
 func (a *App) actions() map[string]func() {
 	return map[string]func(){
-		keys.NewSession:    a.NewSession,
-		keys.NewTerminal:   a.OpenTerminal,
-		keys.RenameSession: a.RenameSession,
-		keys.AddHost:       a.Add,
-		keys.ToggleSidebar: a.ToggleSidebar,
-		keys.Refresh:       a.Refresh,
-		keys.ShowThisMac:   a.WatchThisMac,
+		keys.NewSession:      a.NewSession,
+		keys.NewTerminal:     func() { a.NewBlock(terminalKind, false) },
+		keys.NewTerminalLeft: func() { a.NewBlock(terminalKind, true) },
+		keys.NewScreen:       func() { a.NewBlock(screenKind, false) },
+		keys.NewScreenLeft:   func() { a.NewBlock(screenKind, true) },
+		keys.NextBlock:       func() { a.stepBlock(1) },
+		keys.PreviousBlock:   func() { a.stepBlock(-1) },
+		keys.CloseBlock:      a.CloseBlock,
+		keys.RenameSession:   a.RenameSession,
+		keys.AddHost:         a.Add,
+		keys.ToggleSidebar:   a.ToggleSidebar,
+		keys.Refresh:         a.Refresh,
+		keys.ShowThisMac:     a.WatchThisMac,
 	}
 }
 

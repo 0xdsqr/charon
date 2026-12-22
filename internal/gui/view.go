@@ -32,6 +32,7 @@ var (
 	icSidebar = icon(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>`)
 	icAdd     = icon(`<path d="M12 5v14M5 12h14"/>`)
 	icClose   = icon(`<path d="M7 7l10 10M17 7L7 17"/>`)
+	icBlocks  = icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>`)
 	icLock    = icon(`<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>`)
 	kindIcons = [...]*svg.Icon{
 		tailnet.Mac:   icon(`<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`),
@@ -50,19 +51,18 @@ func (a *App) view(cx *ui.Ctx) *ui.Node {
 		open = 0
 	}
 	page := ui.Row().Grow(1)
+	left := float32(0) // where the rest starts
 	if w := cx.Animate("sidebar", open, slide) * sidebarWidth; w > 0 {
 		// The sidebar keeps its width and slides out to the left.
 		page.Add(
 			ui.Row(a.sidebar(cx, t).W(sidebarWidth).Offset(w-sidebarWidth, 0)).Key("sidebar").W(w).Clip().Bg(t.Color.Surface),
 			ui.Row().W(1).Bg(t.Color.Divider),
 		)
+		left = w + 1
 	}
-	switch s := a.current; {
-	case s != nil && s.kind == screenKind:
-		page.Add(a.watchView(cx, t, s))
-	case s != nil:
-		page.Add(a.terminalView(cx, t, s))
-	default:
+	if a.current != nil {
+		page.Add(a.sessionView(cx, t, a.current, left))
+	} else {
 		page.Add(a.content(cx, t))
 	}
 	a.overlays(cx, t)
@@ -172,10 +172,10 @@ func (a *App) sessionRow(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
 		ic = c.Warning
 	}
 	pad := geom.Insets{Left: t.Space.S + 15 + t.Space.S, Right: 2}
-	row := ui.Row(ui.Icon(kinds[s.kind].icon, 14, ic)).Key(key).Gap(t.Space.S).Align(ui.Center).Pad(pad).Radius(t.Radius.M).Bg(bg)
+	row := ui.Row(ui.Icon(s.icon(), 14, ic)).Key(key).Gap(t.Space.S).Align(ui.Center).Pad(pad).Radius(t.Radius.M).Bg(bg)
 	if a.rename != nil && a.rename.session == s {
 		finish := func(keep bool) { a.stopRenaming(keep); a.focusTerminal = true }
-		name := widget.TextInput{Field: &a.rename.field, Placeholder: s.ownTitle(), OnSubmit: func(string) { finish(true) }}
+		name := widget.TextInput{Field: &a.rename.field, Placeholder: s.focus.title(), OnSubmit: func(string) { finish(true) }}
 		if !a.rename.begun {
 			a.rename.begun = true
 			cx.Focus(renameKey)
@@ -289,6 +289,7 @@ type menu struct {
 	host     string
 	session  *session // or nil for the host's own
 	onlyNew  bool     // only what can be opened
+	beside   bool     // the same, but in the session in the window
 	fromKeys bool     // opened from the keyboard, so Return takes the first item
 	at       geom.Point
 }
@@ -307,28 +308,34 @@ func (a *App) showMenu(cx *ui.Ctx, open *menu) {
 			{Label: "Close", Run: func() { a.close(s) }},
 		}
 	} else if m := a.find(open.host); m != nil {
-		items = a.hostItems(cx, *m, open.onlyNew)
+		items = a.hostItems(cx, *m, open)
 	}
 	cx.Overlay(ui.Overlay{At: geom.Rect{X: open.at.X, Y: open.at.Y}, Place: ui.Below, OnDismiss: dismiss}, func() *ui.Node {
 		return widget.Menu{Width: 210, Items: items, StartFirst: open.fromKeys}.Node(cx, "machine-menu", done)
 	})
 }
 
-func (a *App) hostItems(cx *ui.Ctx, m machine, onlyNew bool) []widget.MenuItem {
+func (a *App) hostItems(cx *ui.Ctx, m machine, open *menu) []widget.MenuItem {
 	var items []widget.MenuItem
 	for i := range kinds {
 		k := kind(i)
 		_, ok := a.can(&m, k)
 		it := widget.MenuItem{Label: "New " + strings.ToLower(kinds[k].name), Disabled: !ok, Icon: menuIcon(kinds[k].icon), Run: func() { a.open(&m, k) }}
+		if open.beside {
+			it.Label = kinds[k].name
+			it.Run = func() { a.NewBlock(k, false) }
+		}
 		switch {
 		case k == chatKind:
 			it.Shortcut = "Later"
-		case k == terminalKind && m.Name == a.selected:
+		case k == terminalKind && open.beside:
 			it.Shortcut = a.keys[keys.NewTerminal].Symbols()
+		case k == screenKind && open.beside:
+			it.Shortcut = a.keys[keys.NewScreen].Symbols()
 		}
 		items = append(items, it)
 	}
-	if onlyNew {
+	if open.onlyNew || open.beside {
 		return items
 	}
 	items = append(items, widget.MenuItem{Separator: true})

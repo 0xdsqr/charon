@@ -60,8 +60,9 @@ func TestKeys(t *testing.T) {
 	if err := c.Run(t.Context(), []string{"keys"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"new-session      cmd+n ", "rename-session   cmd+e ", "refresh          none "} {
-		if !strings.Contains(out.String(), want) {
+	got := strings.Join(strings.Fields(out.String()), " ")
+	for _, want := range []string{"new-session cmd+n New", "rename-session cmd+e Rename", "refresh none Refresh"} {
+		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
 	}

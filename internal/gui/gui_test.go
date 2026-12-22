@@ -290,26 +290,32 @@ func TestWatch(t *testing.T) {
 	}
 	d.press(input.ButtonRight, "machine:studio")
 	d.click("machine-menu:1")
-	if len(d.sessions) != 1 || len(d.screens) != 2 {
-		t.Error("the same screen is open twice")
+	if len(d.sessions) != 2 || len(d.screens) != 3 || d.screens[1].closed != 1 {
+		t.Error("the screen did not make way for the new one")
+	}
+	d.NewBlock(screenKind, false)
+	if len(d.current.blocks) != 1 || len(d.screens) != 3 {
+		t.Error("the same screen is there twice")
 	}
 	d.hover("session:1")
 	d.click("session:1:close")
-	if len(d.sessions) != 0 || d.screens[1].closed != 1 || d.selected != "studio" {
+	d.hover("session:2")
+	d.click("session:2:close")
+	if len(d.sessions) != 0 || d.screens[2].closed != 1 || d.selected != "studio" {
 		t.Error("the screen did not close")
 	}
 
 	d.WatchThisMac()
 	d.root.Draw(d.c)
-	if d.screens[2].m != nil {
+	if d.screens[3].m != nil {
 		t.Error("this Mac was looked for on the tailnet")
 	}
 	d.ended(errors.New("gone"))
 	d.root.Draw(d.c)
-	if d.screens[2].closed != 1 {
+	if d.screens[3].closed != 1 {
 		t.Error("a screen that ended was not closed")
 	}
-	d.click("watch-close")
+	d.click("block:3:close")
 	if d.current != nil || len(d.sessions) != 0 {
 		t.Error("still there")
 	}

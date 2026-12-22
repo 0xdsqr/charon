@@ -46,14 +46,14 @@ func TestSessionsUnderHosts(t *testing.T) {
 		t.Fatalf("%d sessions", len(d.sessions))
 	}
 	d.click("machine-menu:0")
-	d.OpenTerminal()
+	d.open(d.find("gateway"), terminalKind)
 	d.listed("machine:gateway", "session:2", "session:3", "machine:studio", "session:1")
 	if d.current.id != 3 || d.selected != "gateway" {
 		t.Errorf("shows %d on %s", d.current.id, d.selected)
 	}
 
 	// Closing one shows its neighbour, and then the host.
-	d.click("terminal-close")
+	d.click("block:3:close")
 	if d.current == nil || d.current.id != 2 {
 		t.Errorf("shows %+v", d.current)
 	}
@@ -98,7 +98,7 @@ func TestSessionsOutliveTheirHostsNames(t *testing.T) {
 	d.Refresh()
 	d.want("gateway2", "studio")
 	d.root.Draw(d.c)
-	d.click("terminal-close")
+	d.click("block:2:close")
 	d.Refresh()
 	d.want("gateway2")
 
@@ -116,7 +116,7 @@ func TestRenameSession(t *testing.T) {
 	d := start(t, `{"machines":{"gateway":{}}}`)
 	d.broken()
 	d.click("open:Terminal")
-	d.OpenTerminal()
+	d.open(d.find("gateway"), terminalKind)
 	s, other := d.sessions[0], d.sessions[1]
 	key := func(k input.Key) { d.send(input.Event{Kind: input.KeyDown, Key: k}) }
 	rename := func(typed string) {

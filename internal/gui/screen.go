@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"github.com/0xdsqr/charon/internal/video"
 	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/gfx"
+	"github.com/0xdsqr/gesso/input"
 	"github.com/0xdsqr/gesso/theme"
 	"github.com/0xdsqr/gesso/ui"
 	"github.com/0xdsqr/gesso/widget"
@@ -37,16 +37,16 @@ type watching struct {
 	err    error // why it ended
 }
 
-// startWatching shows the screen of s's host, or this Mac's own.
-func (a *App) startWatching(s *session) {
-	s.stopWatching()
+// startWatching shows the screen of b's host, or this Mac's own.
+func (a *App) startWatching(b *block) {
+	b.stopWatching()
 	w := &watching{}
-	s.watch = w
+	b.watch = w
 	var target *tailnet.Machine
-	if s.host != "" {
-		m := a.find(s.host)
-		if m == nil || m.tail == nil {
-			w.err = errNotOnTailnet
+	if host := b.session.host; host != "" {
+		m := a.find(host)
+		if why := noScreen(m); why != "" {
+			w.err = errors.New(why)
 			return
 		}
 		target = m.tail
@@ -58,8 +58,8 @@ func (a *App) startWatching(s *session) {
 				w.screen = nil
 			}
 			w.err = err
-			if err == nil && s.watch == w {
-				a.close(s)
+			if err == nil && b.watch == w {
+				a.closeBlock(b)
 			}
 		})
 	})
@@ -71,17 +71,15 @@ func (a *App) startWatching(s *session) {
 	a.tick(w)
 }
 
-var errNotOnTailnet = errors.New("it is not on your tailnet")
-
 // WatchThisMac shows this Mac's own screen, to try things out.
 func (a *App) WatchThisMac() { a.show(a.add("", screenKind)) }
 
-func (s *session) stopWatching() {
-	if w := s.watch; w != nil && w.screen != nil {
+func (b *block) stopWatching() {
+	if w := b.watch; w != nil && w.screen != nil {
 		w.screen.Close()
 		w.screen = nil
 	}
-	s.watch = nil
+	b.watch = nil
 }
 
 // tick keeps the numbers beside the name up to date.
@@ -101,53 +99,30 @@ func describe(s screen.Stats) string {
 	return fmt.Sprintf("%d fps, %.0f ms, %.1f Mbit/s", s.Frames, float64(s.Delay.Microseconds())/1000, float64(s.Bits)/1e6)
 }
 
-// bar is the top of the window beside the sidebar, with room for more after
-// the name.
-func (a *App) bar(t *theme.Theme, name string) *ui.Node {
-	left := t.Space.L
-	if a.closed {
-		left = 73 + 28 + 2*t.Space.L // past the window controls and the sidebar's
-	}
-	return ui.Row(ui.Label(name, t.Type.Strong, t.Color.Text)).H(titleBar).Gap(t.Space.M).Align(ui.Center).
-		Pad(geom.Insets{Left: left, Right: t.Space.L}).DragWindow()
-}
-
-// watchView is the screen in the window, or why there is none.
-func (a *App) watchView(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
-	c, w := t.Color, s.watch
-	bar := a.bar(t, cmp.Or(s.host, "This Mac"))
-	if s.name != "" {
-		bar.Add(ui.Label(s.name, t.Type.Body, c.Text))
-	}
-	done := func() { a.close(s) }
+// screenBody is the screen, or why there is none.
+func (a *App) screenBody(cx *ui.Ctx, t *theme.Theme, b *block) *ui.Node {
+	w := b.watch
 	if w.screen == nil {
-		centre := func(n *ui.Node) *ui.Node { return ui.Row(ui.Spacer(), n, ui.Spacer()) }
-		buttons := ui.Row(widget.Button{Label: "Close"}.Node(cx, "watch-close", done)).Gap(t.Space.S)
-		if s.host != "" {
-			buttons.Add(widget.Button{Label: "Try again"}.Node(cx, "watch-again", func() { a.startWatching(s) }))
-		} else if errors.Is(w.err, video.ErrNotAllowed) || w.err == screen.Remote(video.ErrNotAllowed.Error()) {
-			buttons.Add(widget.Button{Label: "Open System Settings", Kind: widget.Primary}.Node(cx, "watch-settings", a.b.OpenSettings))
+		button := widget.Button{Label: "Try again"}.Node(cx, b.key()+":again", func() { a.startWatching(b) })
+		if b.session.host == "" && (errors.Is(w.err, video.ErrNotAllowed) || w.err == screen.Remote(video.ErrNotAllowed.Error())) {
+			button = widget.Button{Label: "Open System Settings", Kind: widget.Primary}.Node(cx, b.key()+":settings", a.b.OpenSettings)
 		}
-		return ui.Col(bar, ui.Spacer(), ui.Col(
-			centre(ui.Label("Can't show the screen", t.Type.Title, c.Text)),
-			centre(ui.Label(w.err.Error(), t.Type.Body, c.TextMuted)),
-			centre(buttons),
-		).Gap(t.Space.M), ui.Spacer(), ui.Row().H(titleBar)).Grow(1)
+		return trouble(t, "Can't show the screen", w.err.Error(), button)
 	}
-	bar.Add(
-		ui.Label(describe(w.stats), t.Type.Small, c.TextMuted).Grow(1),
-		widget.Button{Label: "Disconnect"}.Node(cx, "watch-stop", done),
-	)
 	sc := w.screen
 	// The picture is not part of what is drawn here but lies over it, so it
 	// would cover menus and dialogs: step aside for those.
 	covered := a.menu != nil || a.form != nil || a.remove != ""
-	return ui.Col(bar, ui.Draw(func(_ *gfx.Canvas, r geom.Rect) {
+	return ui.Draw(func(_ *gfx.Canvas, r geom.Rect) {
 		if covered {
 			r = geom.Rect{}
 		}
 		sc.Place(r)
-	}).Key(fmt.Sprintf("screen:%t", covered)).Grow(1)).Grow(1)
+	}).Key(fmt.Sprintf("%s:%t", b.key(), covered)).Grow(1).OnPointer(func(ev input.Event, _ geom.Rect) {
+		if ev.Kind == input.MouseDown {
+			a.focusBlock(b)
+		}
+	})
 }
 
 // remoteScreen is the real [Screen].

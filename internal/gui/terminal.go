@@ -15,10 +15,7 @@ import (
 	"github.com/0xdsqr/gesso/widget"
 )
 
-const (
-	terminalKey = "terminal"
-	terminalPad = 8
-)
+const terminalPad = 8
 
 // terminal is a shell on a machine. It goes on while others are looked at.
 type terminal struct {
@@ -29,13 +26,18 @@ type terminal struct {
 	scroll  float32
 }
 
-// startTerminal runs a shell on m in s, in place of any that has ended.
-func (a *App) startTerminal(s *session, m *machine) {
-	if s.term != nil && s.term.session != nil {
-		s.term.session.Close()
+// startTerminal runs a shell in b, in place of any that has ended.
+func (a *App) startTerminal(b *block) {
+	if b.term != nil && b.term.session != nil {
+		b.term.session.Close()
 	}
 	t := &terminal{}
-	s.term = t
+	b.term = t
+	m := a.find(b.session.host)
+	if m == nil {
+		t.ended, t.err = true, missing.String()
+		return
+	}
 	cmd := term.SSH(m.Host)
 	if m.status == thisMac {
 		cmd = term.Shell()
@@ -43,8 +45,8 @@ func (a *App) startTerminal(s *session, m *machine) {
 	run, err := a.b.Terminal(cmd, func() { a.b.Post(func() {}) }, func(err error) {
 		a.b.Post(func() {
 			t.ended, t.err = true, term.Failure(err)
-			if t.err == "" && s.term == t {
-				a.close(s)
+			if t.err == "" && b.term == t {
+				a.closeBlock(b)
 			}
 		})
 	})
@@ -56,56 +58,30 @@ func (a *App) startTerminal(s *session, m *machine) {
 	t.session, t.grid = run, newGrid(a.gridCount, run.Look())
 }
 
-// terminalView is a shell, filling the window beside the sidebar.
-func (a *App) terminalView(cx *ui.Ctx, th *theme.Theme, s *session) *ui.Node {
-	c, t, name := th.Color, s.term, s.host
-	bar := a.bar(th, name)
-	if s.name != "" {
-		bar.Add(ui.Label(s.name, th.Type.Body, c.Text))
+// terminalBody is a shell, in a space that will be size.
+func (a *App) terminalBody(cx *ui.Ctx, th *theme.Theme, b *block, size geom.Size) *ui.Node {
+	t, key := b.term, b.key()
+	again := func() {
+		a.startTerminal(b)
+		a.focusBlock(b)
 	}
 	if t.session == nil {
-		centre := func(n *ui.Node) *ui.Node { return ui.Row(ui.Spacer(), n, ui.Spacer()) }
-		return ui.Col(bar, ui.Spacer(), ui.Col(
-			centre(ui.Label("Can't open a terminal", th.Type.Title, c.Text)),
-			centre(ui.Label(t.err, th.Type.Body, c.TextMuted)),
-			centre(widget.Button{Label: "Close"}.Node(cx, "terminal-close", func() { a.close(s) })),
-		).Gap(th.Space.M), ui.Spacer(), ui.Row().H(titleBar)).Grow(1)
-	}
-	about := t.session.Title()
-	if t.ended {
-		about = "Ended"
-	}
-	bar.Add(ui.Label(about, th.Type.Small, c.TextMuted).Grow(1))
-	if t.ended {
-		bar.Add(widget.Button{Label: "Reconnect"}.Node(cx, "terminal-again", func() {
-			if m := a.find(name); m != nil {
-				a.startTerminal(s, m)
-				a.focusTerminal = true
-			}
-		}))
-	}
-	bar.Add(widget.Button{Label: "Close"}.Node(cx, "terminal-close", func() { a.close(s) }))
-
-	// The size the terminal will have once the sidebar has finished moving,
-	// so that the program is told once.
-	size := cx.Size()
-	if !a.closed {
-		size.W -= sidebarWidth + 1
+		return trouble(th, "Can't open a terminal", t.err, widget.Button{Label: "Try again"}.Node(cx, key+":again", again))
 	}
 	g := t.grid
-	cols, rows := g.fit(size.W-2*terminalPad, size.H-titleBar-2*terminalPad)
+	cols, rows := g.fit(size.W-2*terminalPad, size.H-2*terminalPad)
 	if !t.ended {
 		t.session.Resize(cols, rows, int(g.w*2+.5), int(g.h*2+.5))
 	}
 	t.session.Read(func(rows []vt.Row, cur vt.Cursor) { g.rows, g.cursor = rows, cur })
-	if a.focusTerminal {
-		cx.Focus(terminalKey)
+	if a.focusTerminal && b == b.session.focus {
+		cx.Focus(key)
 		a.focusTerminal = false
 	}
-	g.focused = cx.Focused(terminalKey) && !t.ended
+	g.focused = cx.Focused(key) && !t.ended
 
-	body := ui.Col().Key(terminalKey).Grow(1).Clip().Pad(geom.All(terminalPad)).Bg(colour(g.look.Background)).
-		Focusable().Cursor(input.CursorText).AccessLabel("Terminal on " + name)
+	body := ui.Col().Key(key).Grow(1).Clip().Pad(geom.All(terminalPad)).Bg(colour(g.look.Background)).
+		Focusable().Cursor(input.CursorText).AccessLabel("Terminal on " + b.session.host)
 	for y := range g.rows {
 		body.Add(ui.Draw(func(c *gfx.Canvas, r geom.Rect) { g.draw(c, r, y) }).H(g.h).Version(g.version(y)))
 	}
@@ -116,6 +92,7 @@ func (a *App) terminalView(cx *ui.Ctx, th *theme.Theme, s *session) *ui.Node {
 		switch ev.Kind {
 		case input.MouseDown:
 			p = vt.Press
+			b.session.focus = b
 		case input.MouseUp:
 			p = vt.Release
 		}
@@ -131,7 +108,14 @@ func (a *App) terminalView(cx *ui.Ctx, th *theme.Theme, s *session) *ui.Node {
 		}
 		return true
 	})
-	return ui.Col(bar, body).Grow(1)
+	if !t.ended {
+		return body
+	}
+	// What it last said stays to be read.
+	return ui.Col(body, ui.Row(
+		ui.Label("Ended: "+t.err, th.Type.Small, th.Color.TextMuted).Grow(1),
+		widget.Button{Label: "Reconnect"}.Node(cx, key+":again", again),
+	).H(titleBar).Gap(th.Space.M).Align(ui.Center).Pad(geom.Sym(0, th.Space.M)).Bg(th.Color.Surface)).Grow(1)
 }
 
 // key passes a key on to the program. Those with Command are the window's.
