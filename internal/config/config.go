@@ -52,6 +52,9 @@ type Machine struct {
 // Config is the two files together.
 type Config struct {
 	Network string
+	// Allow lists the Tailscale logins, besides this Mac's own user, that may
+	// connect to charon host here.
+	Allow []string
 	// Machines are sorted by name.
 	Machines []Machine
 }
@@ -63,7 +66,12 @@ type Store struct {
 
 type file struct {
 	Network  string           `json:"network,omitempty"`
+	Host     *hostEntry       `json:"host,omitempty"`
 	Machines map[string]entry `json:"machines"`
+}
+
+type hostEntry struct {
+	Allow []string `json:"allow,omitempty"`
 }
 
 type entry struct {
@@ -96,6 +104,9 @@ func (s Store) Load() (Config, error) {
 	conf, err1 := read(s.Config)
 	state, err2 := read(s.State)
 	c := Config{Network: cmp.Or(conf.Network, Tailscale)}
+	if conf.Host != nil {
+		c.Allow = conf.Host.Allow
+	}
 	errs := []error{err1, err2}
 	if c.Network != Tailscale && c.Network != Any {
 		errs = append(errs, fmt.Errorf("%s: network must be %q or %q, not %q", s.Config, Tailscale, Any, c.Network))
