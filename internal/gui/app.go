@@ -25,6 +25,9 @@ type Backend struct {
 	// Tailnet lists the machines on the tailnet. It is called in the
 	// background.
 	Tailnet func(ctx context.Context) ([]tailnet.Machine, error)
+	// Check reports whether charon host on a machine lets us in. It is called
+	// in the background.
+	Check func(ctx context.Context, m tailnet.Machine) error
 	// Go runs fn in the background.
 	Go func(fn func())
 	// Post runs fn on the main goroutine and then redraws.
@@ -51,6 +54,13 @@ type machine struct {
 	key    string
 	kind   tailnet.Kind
 	status status
+	tail   *tailnet.Machine // nil when it is not on the tailnet
+}
+
+// check is what we know about charon host on a machine.
+type check struct {
+	running, done bool
+	err           error
 }
 
 // App is the window's state. Use it only on the main goroutine.
@@ -67,7 +77,8 @@ type App struct {
 	loading  bool
 
 	machines []machine
-	selected string // a name
+	selected string            // a name
+	checks   map[string]*check // by tailnet ID
 
 	menu   string // the machine whose menu is open, or ""
 	menuAt geom.Point
@@ -79,7 +90,7 @@ type App struct {
 // New returns the window's state, with the machines read from the store.
 // Call Refresh to ask the tailnet about them.
 func New(b Backend) *App {
-	a := &App{b: b}
+	a := &App{b: b, checks: map[string]*check{}}
 	a.root = ui.NewRoot(a.view)
 	a.conf, a.confErr = b.Store.Load()
 	a.join()
@@ -106,7 +117,36 @@ func (a *App) Refresh() {
 				a.tail, a.tailRead = ms, true
 			}
 			a.reload()
+			a.check()
 		})
+	})
+}
+
+// choose selects the machine called name.
+func (a *App) choose(name string) {
+	a.selected = name
+	a.check()
+}
+
+// check asks the selected machine whether it can be connected to.
+func (a *App) check() {
+	m := a.find(a.selected)
+	if m == nil || m.status != online || m.Open != config.Screen || m.kind != tailnet.Mac {
+		return
+	}
+	c := a.checks[m.tail.ID]
+	if c == nil {
+		c = &check{}
+		a.checks[m.tail.ID] = c
+	}
+	if c.running {
+		return
+	}
+	c.running = true
+	target := *m.tail
+	a.b.Go(func() {
+		err := a.b.Check(context.Background(), target)
+		a.b.Post(func() { c.running, c.done, c.err = false, true, err })
 	})
 }
 
@@ -130,7 +170,7 @@ func (a *App) join() {
 				v.status = missing
 			}
 		default:
-			v.kind, v.status = t.Kind, offline
+			v.kind, v.status, v.tail = t.Kind, offline, t
 			if t.Self {
 				v.status = thisMac
 			} else if t.Online {
@@ -239,6 +279,7 @@ func (a *App) save() {
 	}
 	a.form, a.selected = nil, m.Name
 	a.reload()
+	a.check()
 }
 
 func (a *App) removeNow() {

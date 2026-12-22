@@ -121,7 +121,7 @@ func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
 		ui.Label(m.Name, t.Type.Body, fg).Grow(1),
 		ui.Row().W(7).H(7).Radius(3.5).Bg(dot),
 	).Key(m.key).Gap(t.Space.S).Align(ui.Center).Pad(geom.Sym(0, t.Space.S)).Radius(t.Radius.M).Bg(bg).
-		OnClick(func() { a.selected = name }).
+		OnClick(func() { a.choose(name) }).
 		OnContextMenu(func(p geom.Point) { a.menu, a.menuAt = name, p })
 }
 
@@ -139,9 +139,19 @@ func (a *App) content(t *theme.Theme) *ui.Node {
 	if s := m.status.String(); s != "" {
 		about += ", " + s
 	}
+	words := ui.Col(centre(ui.Label(m.Name, t.Type.Title, c.Text)), centre(ui.Label(about, t.Type.Body, c.TextMuted))).Gap(t.Space.XS)
+	if m.status == online && m.tail != nil {
+		if k := a.checks[m.tail.ID]; k != nil && k.done {
+			s, col := "Ready to connect", c.Success
+			if k.err != nil {
+				s, col = k.err.Error(), c.TextSubtle
+			}
+			words.Add(centre(ui.Label(s, t.Type.Body, col)))
+		}
+	}
 	return col.Add(
 		ui.Spacer(),
-		ui.Col(centre(ui.Label(m.Name, t.Type.Title, c.Text)), centre(ui.Label(about, t.Type.Body, c.TextMuted))).Gap(t.Space.XS),
+		words,
 		ui.Spacer(),
 		ui.Row().H(titleBar),
 	)

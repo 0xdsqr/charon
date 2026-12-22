@@ -23,6 +23,8 @@ type driver struct {
 	c       *gfx.Canvas
 	store   config.Store
 	tailErr error
+	hostErr error
+	checked []string
 	clip    string
 }
 
@@ -43,6 +45,9 @@ func start(t *testing.T, conf string) *driver {
 			{ID: "3", Name: "attic", Host: "attic"},
 			{ID: "4", Name: "gateway", Host: "gateway", Kind: tailnet.Linux, Online: true},
 		}, d.tailErr
+	}, Check: func(_ context.Context, m tailnet.Machine) error {
+		d.checked = append(d.checked, m.Name)
+		return d.hostErr
 	}})
 	d.root.SetTheme(theme.For(true, theme.Fallback()))
 	d.root.SetClipboard(ui.Clipboard{Get: func() string { return d.clip }, Set: func(s string) { d.clip = s }})
@@ -207,5 +212,20 @@ func TestTailscaleGoesAway(t *testing.T) {
 	d.want("studio")
 	if d.machines[0].status != unknown {
 		t.Errorf("studio is still %v", d.machines[0].status)
+	}
+}
+
+func TestChecksTheHostOfAMacThatIsOn(t *testing.T) {
+	d := start(t, `{"machines":{"attic":{},"gateway":{"open":"terminal"},"laptop":{},"studio":{}}}`)
+	for _, name := range []string{"gateway", "laptop", "studio"} {
+		d.click("machine:" + name)
+	}
+	if len(d.checked) != 1 || d.checked[0] != "studio" {
+		t.Errorf("checked %q", d.checked)
+	}
+	d.hostErr = errors.New("not running")
+	d.Refresh()
+	if k := d.checks["2"]; k == nil || !k.done || k.err == nil {
+		t.Errorf("studio's host is %+v after a refresh", k)
 	}
 }
