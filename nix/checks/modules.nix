@@ -31,6 +31,7 @@ let
   darwin = eval self.darwinModules.default {
     environment.systemPackages = any;
     launchd.user.agents = any;
+    system = any;
   } { };
   home = eval self.homeModules.default {
     home.packages = any;
