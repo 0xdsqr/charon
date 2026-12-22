@@ -95,15 +95,16 @@ func run(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 // command finds tailscale. An app started from the Finder has a minimal
-// PATH, so the usual places are tried too.
+// PATH, so the usual places are tried too. Nix goes first: the Tailscale app
+// leaves its /usr/local/bin/tailscale behind, broken, when it is removed.
 func command() (string, error) {
 	if p, err := exec.LookPath("tailscale"); err == nil {
 		return p, nil
 	}
 	for _, p := range []string{
+		"/run/current-system/sw/bin/tailscale",
 		"/usr/local/bin/tailscale",
 		"/opt/homebrew/bin/tailscale",
-		"/run/current-system/sw/bin/tailscale",
 		"/Applications/Tailscale.app/Contents/MacOS/Tailscale",
 	} {
 		if _, err := os.Stat(p); err == nil {
