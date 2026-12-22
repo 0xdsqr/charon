@@ -21,8 +21,8 @@ func (d *driver) shows(name, want string) {
 	for range 500 {
 		d.root.Draw(d.c)
 		var b strings.Builder
-		if t := d.terminals[name]; t != nil && t.grid != nil {
-			for _, r := range t.grid.rows {
+		if s := d.current; s != nil && s.host == name && s.term != nil && s.term.grid != nil {
+			for _, r := range s.term.grid.rows {
 				for _, c := range r.Cells {
 					b.WriteString(c.Text)
 				}
@@ -49,7 +49,7 @@ func TestTerminal(t *testing.T) {
 		return term.Start(exec.Command("/bin/sh", "-c", "echo up; read x; echo \"<$x>\"; read y; stty size; exit 4"), 80, 24, term.DefaultLook(), changed, func(err error) { ended <- err })
 	}
 	d.click("machine:gateway")
-	d.click("terminal-open")
+	d.click("open:Terminal")
 	if len(ran) == 0 || ran[len(ran)-1] != "gateway" {
 		t.Fatalf("ran %q", ran)
 	}
@@ -66,12 +66,12 @@ func TestTerminal(t *testing.T) {
 	if d.root.Find(terminalKey) != nil {
 		t.Error("the terminal is still there")
 	}
-	d.click("machine:gateway")
+	d.click("session:1")
 	d.shows("gateway", "<hi>")
 
 	// Copy what is selected, and paste.
 	r := d.root.Find(terminalKey).Frame()
-	g := d.terminals["gateway"].grid
+	g := d.current.term.grid
 	at := func(x, y float32) geom.Point {
 		return geom.Point{X: r.X + terminalPad + x*g.w, Y: r.Y + terminalPad + y*g.h}
 	}
@@ -91,7 +91,7 @@ func TestTerminal(t *testing.T) {
 		t.Errorf("ended with %v", err)
 	}
 	d.click("terminal-close")
-	if len(d.terminals) != 0 {
+	if len(d.sessions) != 0 {
 		t.Error("did not close")
 	}
 }
@@ -99,10 +99,10 @@ func TestTerminal(t *testing.T) {
 func TestTerminalThatCannotStart(t *testing.T) {
 	d := start(t, `{"machines":{"gateway":{"open":"terminal"}}}`)
 	d.b.Terminal = func(*exec.Cmd, func(), func(error)) (*term.Session, error) { return nil, errors.New("no") }
-	d.click("terminal-open")
+	d.click("open:Terminal")
 	d.root.Draw(d.c)
 	d.click("terminal-close")
-	if len(d.terminals) != 0 {
+	if len(d.sessions) != 0 {
 		t.Error("did not close")
 	}
 }

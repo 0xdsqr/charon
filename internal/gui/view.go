@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"strings"
 	"time"
 
 	"github.com/0xdsqr/charon/internal/config"
@@ -28,6 +29,7 @@ func icon(d string) *svg.Icon {
 var (
 	icSidebar = icon(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>`)
 	icAdd     = icon(`<path d="M12 5v14M5 12h14"/>`)
+	icClose   = icon(`<path d="M7 7l10 10M17 7L7 17"/>`)
 	icLock    = icon(`<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>`)
 	kindIcons = [...]*svg.Icon{
 		tailnet.Mac:   icon(`<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`),
@@ -50,12 +52,11 @@ func (a *App) view(cx *ui.Ctx) *ui.Node {
 			ui.Row().W(1).Bg(t.Color.Divider),
 		)
 	}
-	m := a.find(a.selected)
-	switch {
-	case a.watched != nil:
-		page.Add(a.watchView(cx, t))
-	case m != nil && a.terminals[m.Name] != nil:
-		page.Add(a.terminalView(cx, t, m, a.terminals[m.Name]))
+	switch s := a.current; {
+	case s != nil && s.kind == screenKind:
+		page.Add(a.watchView(cx, t, s))
+	case s != nil:
+		page.Add(a.terminalView(cx, t, s))
 	default:
 		page.Add(a.content(cx, t))
 	}
@@ -82,22 +83,30 @@ func iconButton(cx *ui.Ctx, t *theme.Theme, key string, ic *svg.Icon, click func
 
 func (a *App) sidebar(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 	c := t.Color
+	var rows []func() *ui.Node
+	for i := range a.machines {
+		m := &a.machines[i]
+		rows = append(rows, func() *ui.Node { return a.row(cx, t, m) })
+		for _, s := range a.sessionsOn(m.Name) {
+			rows = append(rows, func() *ui.Node { return a.sessionRow(cx, t, s) })
+		}
+	}
 	var body *ui.Node
-	if len(a.machines) > 0 {
-		body = ui.List(len(a.machines), rowHeight, func(i int) *ui.Node { return a.row(cx, t, &a.machines[i]) }).
+	if len(rows) > 0 {
+		body = ui.List(len(rows), rowHeight, func(i int) *ui.Node { return rows[i]() }).
 			Key("machines").Pad(geom.Sym(0, t.Space.S))
 	} else {
 		body = ui.Col(
-			ui.Text("Add a machine and it shows up here.", t.Type.Body, c.TextMuted),
-			ui.Row(widget.Button{Label: "Add machine"}.Node(cx, "add-first", a.Add)),
+			ui.Text("Add a host, then open terminals and screens on it.", t.Type.Body, c.TextMuted),
+			ui.Row(widget.Button{Label: "Add host"}.Node(cx, "add-first", a.Add)),
 		).Gap(t.Space.M).Pad(geom.Sym(t.Space.S, t.Space.L))
 	}
 	col := ui.Col(
 		ui.Row().H(titleBar).DragWindow(),
 		ui.Row(
-			ui.Label("Machines", t.Type.SmallStrong, c.TextSubtle).Grow(1),
-			iconButton(cx, t, "add", icAdd, a.Add).Tooltip("Add machine (⌘N)"),
-		).H(rowHeight).Align(ui.Center).Pad(geom.Insets{Left: t.Space.L, Right: t.Space.S}),
+			ui.Label("Hosts", t.Type.SmallStrong, c.TextSubtle).Grow(1),
+			iconButton(cx, t, "add", icAdd, a.Add).Tooltip("Add host (⌘N)"),
+		).H(rowHeight).Align(ui.Center).Pad(geom.Insets{Left: t.Space.L, Right: t.Space.S + 2}),
 		body.Grow(1),
 	)
 	for _, err := range []error{a.confErr, a.tailErr} {
@@ -108,8 +117,9 @@ func (a *App) sidebar(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 	return col
 }
 
+// row is a host in the sidebar.
 func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
-	c := t.Color
+	c, name, newKey := t.Color, m.Name, "new:"+m.Name
 	bg, fg, ic, dot := gfx.Color{}, c.Text, c.TextMuted, gfx.Color{}
 	switch m.status {
 	case online, thisMac:
@@ -118,23 +128,52 @@ func (a *App) row(cx *ui.Ctx, t *theme.Theme, m *machine) *ui.Node {
 		fg, ic, dot = c.TextSubtle, c.TextSubtle, c.Border
 	}
 	switch {
-	case m.Name == a.selected && (a.watched == nil || a.watched.id != thisMacID):
+	case name == a.selected && a.current == nil:
 		bg = c.Selected
-	case cx.Hovered(m.key), m.Name == a.menu:
+	case cx.Hovered(m.key), cx.Hovered(newKey), a.menu != nil && a.menu.host == name && a.menu.session == nil:
 		bg = c.Hover
 	}
-	name := m.Name
 	return ui.Row(
 		ui.Icon(kindIcons[m.kind], 15, ic),
-		ui.Label(m.Name, t.Type.Body, fg).Grow(1),
+		ui.Label(name, t.Type.Body, fg).Grow(1),
 		ui.Row().W(7).H(7).Radius(3.5).Bg(dot),
-	).Key(m.key).Gap(t.Space.S).Align(ui.Center).Pad(geom.Sym(0, t.Space.S)).Radius(t.Radius.M).Bg(bg).
+		iconButton(cx, t, newKey, icAdd, func() {
+			f := a.root.Find(newKey).Frame()
+			a.check(name)
+			a.menu = &menu{host: name, onlyNew: true, at: geom.Point{X: f.X, Y: f.Y + f.H}}
+		}).Tooltip("New session"),
+	).Key(m.key).Gap(t.Space.S).Align(ui.Center).Pad(geom.Insets{Left: t.Space.S, Right: 2}).Radius(t.Radius.M).Bg(bg).
 		OnClick(func() { a.choose(name) }).
-		OnContextMenu(func(p geom.Point) { a.menu, a.menuAt = name, p })
+		OnContextMenu(func(p geom.Point) { a.check(name); a.menu = &menu{host: name, at: p} })
 }
 
-// content is the selected machine, before it is opened.
+// sessionRow is a session in the sidebar, set in under its host.
+func (a *App) sessionRow(cx *ui.Ctx, t *theme.Theme, s *session) *ui.Node {
+	c, key, closeKey := t.Color, s.key(), s.key()+":close"
+	bg, fg := gfx.Color{}, c.TextMuted
+	hovered := cx.Hovered(key) || cx.Hovered(closeKey)
+	switch {
+	case s == a.current:
+		bg, fg = c.Selected, c.Text
+	case hovered, a.menu != nil && a.menu.session == s:
+		bg = c.Hover
+	}
+	ic := fg
+	if s.failed() {
+		ic = c.Warning
+	}
+	row := ui.Row(ui.Icon(kinds[s.kind].icon, 14, ic), ui.Label(s.title(), t.Type.Body, fg).Grow(1))
+	if hovered {
+		row.Add(iconButton(cx, t, closeKey, icClose, func() { a.close(s) }).Tooltip("Close"))
+	}
+	return row.Key(key).Gap(t.Space.S).Align(ui.Center).Pad(geom.Insets{Left: t.Space.S + 15 + t.Space.S, Right: 2}).Radius(t.Radius.M).Bg(bg).
+		OnClick(func() { a.show(s) }).
+		OnContextMenu(func(p geom.Point) { a.menu = &menu{host: s.host, session: s, at: p} })
+}
+
+// content is the selected host, with what can be opened on it.
 func (a *App) content(cx *ui.Ctx, t *theme.Theme) *ui.Node {
+	const width = 340
 	c := t.Color
 	col := ui.Col(ui.Row().H(titleBar).DragWindow()).Grow(1)
 	m := a.find(a.selected)
@@ -146,51 +185,70 @@ func (a *App) content(cx *ui.Ctx, t *theme.Theme) *ui.Node {
 	if s := m.status.String(); s != "" {
 		about += ", " + s
 	}
-	words := ui.Col(centre(ui.Label(m.Name, t.Type.Title, c.Text)), centre(ui.Label(about, t.Type.Body, c.TextMuted))).Gap(t.Space.XS)
-	buttons := ui.Row().Gap(t.Space.S)
-	if m.status == online && m.tail != nil {
-		if k := a.checks[m.tail.ID]; k != nil && k.done {
-			s, col := "Ready to connect", c.Success
-			if k.err != nil {
-				s, col = k.err.Error(), c.TextSubtle
-			}
-			words.Add(centre(ui.Label(s, t.Type.Body, col)))
-			if k.err == nil {
-				buttons.Add(widget.Button{Label: "Connect", Kind: widget.Primary}.Node(cx, "connect", func() { a.watch(m) }))
-			}
-		}
+	list := ui.Col().W(width).Gap(t.Space.S)
+	for k := range kinds {
+		list.Add(a.choice(cx, t, m, kind(k)))
 	}
-	if canTerminal(m) {
-		b := widget.Button{Label: "Terminal"}
-		if m.Open == config.Terminal {
-			b = widget.Button{Label: "Connect", Kind: widget.Primary}
-		}
-		buttons.Add(b.Node(cx, "terminal-open", func() { a.openTerminal(m) }))
-	}
-	words.Add(centre(buttons).Pad(geom.Insets{Top: t.Space.M}))
 	return col.Add(
 		ui.Spacer(),
-		words,
+		ui.Col(
+			centre(ui.Label(m.Name, t.Type.Title, c.Text)),
+			centre(ui.Label(about, t.Type.Body, c.TextMuted)),
+			centre(list).Pad(geom.Insets{Top: t.Space.L}),
+		).Gap(t.Space.XS),
 		ui.Spacer(),
 		ui.Row().H(titleBar),
 	)
 }
 
+// choice is a kind of session to open on a host.
+func (a *App) choice(cx *ui.Ctx, t *theme.Theme, m *machine, k kind) *ui.Node {
+	c, key := t.Color, "open:"+kinds[k].name
+	about, ok := a.can(m, k)
+	fg, ic, bg := c.Text, c.Accent, c.Surface
+	switch {
+	case !ok:
+		fg, ic, bg = c.TextSubtle, c.TextSubtle, gfx.Color{}
+	case cx.Hovered(key):
+		bg = c.Raised
+	}
+	n := ui.Row(
+		ui.Icon(kinds[k].icon, 20, ic),
+		ui.Col(
+			ui.Label(kinds[k].name, t.Type.Strong, fg),
+			ui.Label(about, t.Type.Small, c.TextSubtle),
+		).Gap(2).Grow(1),
+	).Key(key).H(60).Gap(t.Space.M).Align(ui.Center).Pad(geom.Sym(0, t.Space.L)).Radius(t.Radius.L).Bg(bg).Border(1, c.Divider)
+	if ok {
+		name := m.Name
+		n.OnClick(func() {
+			if m := a.find(name); m != nil {
+				a.open(m, k)
+			}
+		})
+	}
+	return n
+}
+
 func (a *App) overlays(cx *ui.Ctx, t *theme.Theme) {
-	if m := a.find(a.menu); m != nil {
-		a.showMenu(cx, m)
+	if a.menu != nil {
+		a.showMenu(cx, a.menu)
 	}
 	if a.form != nil {
 		a.showForm(cx, t)
 	}
 	if a.remove != "" {
 		cancel := func() { a.remove, a.failed = "", "" }
+		message := "It only leaves this list. Nothing changes on the machine."
+		if len(a.sessionsOn(a.remove)) > 0 {
+			message = "What is open on it closes. Nothing else changes on the machine."
+		}
 		var why *ui.Node
 		if a.failed != "" {
 			why = ui.Text(a.failed, t.Type.Small, t.Color.Danger)
 		}
 		widget.Dialog{
-			Title: "Remove " + a.remove + "?", Message: "It only leaves this list. Nothing changes on the machine.", Body: why,
+			Title: "Remove " + a.remove + "?", Message: message, Body: why,
 			Actions: []*ui.Node{
 				widget.Button{Label: "Cancel"}.Node(cx, "remove-cancel", cancel),
 				widget.Button{Label: "Remove", Kind: widget.Danger}.Node(cx, "remove-ok", a.removeNow),
@@ -199,28 +257,61 @@ func (a *App) overlays(cx *ui.Ctx, t *theme.Theme) {
 	}
 }
 
-func (a *App) showMenu(cx *ui.Ctx, m *machine) {
-	target := *m
-	done := func() { a.menu = "" }
-	items := []widget.MenuItem{
-		{Label: "Edit…", Disabled: m.Locked, Run: func() { a.edit(&target) }},
-		{Label: "Copy as Nix", Run: func() {
-			if set := cx.Clipboard().Set; set != nil {
-				set(target.Nix())
-			}
-		}},
-		{Separator: true},
-		{Label: "Remove", Danger: true, Disabled: m.Locked, Run: func() { a.remove = target.Name }},
+// menu is one that is open in the sidebar.
+type menu struct {
+	host    string
+	session *session // or nil for the host's own
+	onlyNew bool     // only what can be opened
+	at      geom.Point
+}
+
+func (a *App) showMenu(cx *ui.Ctx, open *menu) {
+	done := func() { a.menu = nil }
+	dismiss := func() { a.menu, a.focusTerminal = nil, true }
+	var items []widget.MenuItem
+	if s := open.session; s != nil {
+		items = []widget.MenuItem{{Label: "Close", Run: func() { a.close(s) }}}
+	} else if m := a.find(open.host); m != nil {
+		items = a.hostItems(cx, *m, open.onlyNew)
 	}
-	if m.Locked {
-		items = append([]widget.MenuItem{{Label: "Set in your config file", Icon: lockIcon, Disabled: true}, {Separator: true}}, items...)
-	}
-	cx.Overlay(ui.Overlay{At: geom.Rect{X: a.menuAt.X, Y: a.menuAt.Y}, Place: ui.Below, OnDismiss: done}, func() *ui.Node {
+	cx.Overlay(ui.Overlay{At: geom.Rect{X: open.at.X, Y: open.at.Y}, Place: ui.Below, OnDismiss: dismiss}, func() *ui.Node {
 		return widget.Menu{Width: 210, Items: items}.Node(cx, "machine-menu", done)
 	})
 }
 
-func lockIcon(c *gfx.Canvas, r geom.Rect, col gfx.Color) { icLock.Draw(c, r, col) }
+func (a *App) hostItems(cx *ui.Ctx, m machine, onlyNew bool) []widget.MenuItem {
+	var items []widget.MenuItem
+	for i := range kinds {
+		k := kind(i)
+		_, ok := a.can(&m, k)
+		it := widget.MenuItem{Label: "New " + strings.ToLower(kinds[k].name), Disabled: !ok, Icon: menuIcon(kinds[k].icon), Run: func() { a.open(&m, k) }}
+		if k == chatKind {
+			it.Shortcut = "Later"
+		}
+		items = append(items, it)
+	}
+	if onlyNew {
+		return items
+	}
+	items = append(items, widget.MenuItem{Separator: true})
+	if m.Locked {
+		items = append(items, widget.MenuItem{Label: "Set in your config file", Icon: menuIcon(icLock), Disabled: true})
+	}
+	return append(items,
+		widget.MenuItem{Label: "Edit…", Disabled: m.Locked, Run: func() { a.edit(&m) }},
+		widget.MenuItem{Label: "Copy as Nix", Run: func() {
+			if set := cx.Clipboard().Set; set != nil {
+				set(m.Nix())
+			}
+		}},
+		widget.MenuItem{Separator: true},
+		widget.MenuItem{Label: "Remove", Danger: true, Disabled: m.Locked, Run: func() { a.remove = m.Name }},
+	)
+}
+
+func menuIcon(ic *svg.Icon) func(*gfx.Canvas, geom.Rect, gfx.Color) {
+	return func(c *gfx.Canvas, r geom.Rect, col gfx.Color) { ic.Draw(c, r, col) }
+}
 
 func (a *App) showForm(cx *ui.Ctx, t *theme.Theme) {
 	c, f := t.Color, a.form
@@ -251,18 +342,13 @@ func (a *App) showForm(cx *ui.Ctx, t *theme.Theme) {
 		}
 		body.Add(list)
 	}
-	way := 0
-	if f.terminal {
-		way = 1
-	}
 	body.Add(
 		field("Name", widget.TextInput{Field: &f.name, Placeholder: "What to call it", OnChange: func(s string) { f.named, f.err = s != "", "" }, OnSubmit: submit}.Node(cx, "form-name")),
-		field("Opens as", ui.Row(widget.Segmented{Options: []string{"Screen", "Terminal"}, Selected: way}.Node(cx, "form-open", func(i int) { f.terminal = i == 1 }))),
 	)
 	if f.err != "" {
 		body.Add(ui.Text(f.err, t.Type.Small, c.Danger))
 	}
-	title, ok := "Add machine", "Add"
+	title, ok := "Add host", "Add"
 	if f.old != "" {
 		title, ok = "Edit "+f.old, "Save"
 	}

@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/0xdsqr/charon/internal/config"
 	"github.com/0xdsqr/charon/internal/term"
 	"github.com/0xdsqr/charon/internal/vt"
 	"github.com/0xdsqr/gesso/geom"
@@ -23,7 +22,6 @@ const (
 
 // terminal is a shell on a machine. It goes on while others are looked at.
 type terminal struct {
-	id      uint64
 	session *term.Session // nil if it did not start
 	grid    *grid
 	ended   bool
@@ -31,58 +29,43 @@ type terminal struct {
 	scroll  float32
 }
 
-// openTerminal shows a shell on a machine, starting one if there is none.
-func (a *App) openTerminal(m *machine) {
-	a.StopWatching()
-	a.selected = m.Name
-	if t := a.terminals[m.Name]; t == nil || t.ended {
-		a.closeTerminal(m.Name)
-		a.terminals[m.Name] = a.startTerminal(m)
+// startTerminal runs a shell on m in s, in place of any that has ended.
+func (a *App) startTerminal(s *session, m *machine) {
+	if s.term != nil && s.term.session != nil {
+		s.term.session.Close()
 	}
-	a.focusTerminal = true
-}
-
-func (a *App) startTerminal(m *machine) *terminal {
-	a.terminalCount++
-	t := &terminal{id: a.terminalCount}
+	t := &terminal{}
+	s.term = t
 	cmd := term.SSH(m.Host)
 	if m.status == thisMac {
 		cmd = term.Shell()
 	}
-	name := m.Name
-	s, err := a.b.Terminal(cmd, func() { a.b.Post(func() {}) }, func(err error) {
+	run, err := a.b.Terminal(cmd, func() { a.b.Post(func() {}) }, func(err error) {
 		a.b.Post(func() {
 			t.ended, t.err = true, term.Failure(err)
-			if t.err == "" && a.terminals[name] == t {
-				a.closeTerminal(name)
+			if t.err == "" && s.term == t {
+				a.close(s)
 			}
 		})
 	})
 	if err != nil {
 		t.ended, t.err = true, err.Error()
-		return t
+		return
 	}
-	t.session, t.grid = s, newGrid(t.id, s.Look())
-	return t
+	a.gridCount++
+	t.session, t.grid = run, newGrid(a.gridCount, run.Look())
 }
 
-func (a *App) closeTerminal(name string) {
-	if t := a.terminals[name]; t != nil && t.session != nil {
-		t.session.Close()
-	}
-	delete(a.terminals, name)
-}
-
-// terminalView is a machine's shell, filling the window beside the sidebar.
-func (a *App) terminalView(cx *ui.Ctx, th *theme.Theme, m *machine, t *terminal) *ui.Node {
-	c, name := th.Color, m.Name
+// terminalView is a shell, filling the window beside the sidebar.
+func (a *App) terminalView(cx *ui.Ctx, th *theme.Theme, s *session) *ui.Node {
+	c, t, name := th.Color, s.term, s.host
 	bar := a.bar(th, name)
 	if t.session == nil {
 		centre := func(n *ui.Node) *ui.Node { return ui.Row(ui.Spacer(), n, ui.Spacer()) }
 		return ui.Col(bar, ui.Spacer(), ui.Col(
 			centre(ui.Label("Can't open a terminal", th.Type.Title, c.Text)),
 			centre(ui.Label(t.err, th.Type.Body, c.TextMuted)),
-			centre(widget.Button{Label: "Close"}.Node(cx, "terminal-close", func() { a.closeTerminal(name) })),
+			centre(widget.Button{Label: "Close"}.Node(cx, "terminal-close", func() { a.close(s) })),
 		).Gap(th.Space.M), ui.Spacer(), ui.Row().H(titleBar)).Grow(1)
 	}
 	about := t.session.Title()
@@ -91,9 +74,14 @@ func (a *App) terminalView(cx *ui.Ctx, th *theme.Theme, m *machine, t *terminal)
 	}
 	bar.Add(ui.Label(about, th.Type.Small, c.TextMuted).Grow(1))
 	if t.ended {
-		bar.Add(widget.Button{Label: "Reconnect"}.Node(cx, "terminal-again", func() { a.openTerminal(m) }))
+		bar.Add(widget.Button{Label: "Reconnect"}.Node(cx, "terminal-again", func() {
+			if m := a.find(name); m != nil {
+				a.startTerminal(s, m)
+				a.focusTerminal = true
+			}
+		}))
 	}
-	bar.Add(widget.Button{Label: "Close"}.Node(cx, "terminal-close", func() { a.closeTerminal(name) }))
+	bar.Add(widget.Button{Label: "Close"}.Node(cx, "terminal-close", func() { a.close(s) }))
 
 	// The size the terminal will have once the sidebar has finished moving,
 	// so that the program is told once.
@@ -342,9 +330,4 @@ func (g *grid) drawCursor(c *gfx.Canvas, r geom.Rect, row *vt.Row, edge func(int
 // startSession is the real [Backend.Terminal].
 func startSession(cmd *exec.Cmd, changed func(), ended func(error)) (*term.Session, error) {
 	return term.Start(cmd, 80, 24, term.UserLook(), changed, ended)
-}
-
-// canTerminal reports whether a shell can be had on m.
-func canTerminal(m *machine) bool {
-	return m.status == online || m.status == thisMac || m.status == unknown && m.Open == config.Terminal
 }

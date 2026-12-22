@@ -1,17 +1,17 @@
-// Package gui is Charon's window: the machines in a sidebar that can be
-// closed, and the one selected beside it.
+// Package gui is Charon's window: the hosts in a sidebar that can be closed,
+// each with the sessions open on it, and the one selected beside it.
 package gui
 
 import (
 	"context"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/0xdsqr/charon/internal/config"
 	"github.com/0xdsqr/charon/internal/tailnet"
 	"github.com/0xdsqr/charon/internal/term"
-	"github.com/0xdsqr/gesso/geom"
 	"github.com/0xdsqr/gesso/ui"
 )
 
@@ -91,14 +91,14 @@ type App struct {
 	machines []machine
 	selected string            // a name
 	checks   map[string]*check // by tailnet ID
-	watched  *watching         // or nil
 
-	terminals     map[string]*terminal // by the machine's name
-	terminalCount uint64
-	focusTerminal bool // give it the keyboard when it is next drawn
+	sessions      []*session // in the order they were opened
+	sessionCount  uint64
+	gridCount     uint64
+	current       *session // in the window; nil shows the selected host
+	focusTerminal bool     // give it the keyboard when it is next drawn
 
-	menu   string // the machine whose menu is open, or ""
-	menuAt geom.Point
+	menu   *menu
 	form   *form
 	remove string // the machine to confirm removing, or ""
 	failed string // why the last removal did not work
@@ -107,7 +107,7 @@ type App struct {
 // New returns the window's state, with the machines read from the store.
 // Call Refresh to ask the tailnet about them.
 func New(b Backend) *App {
-	a := &App{b: b, checks: map[string]*check{}, terminals: map[string]*terminal{}}
+	a := &App{b: b, checks: map[string]*check{}}
 	a.root = ui.NewRoot(a.view)
 	a.conf, a.confErr = b.Store.Load()
 	a.join()
@@ -134,25 +134,22 @@ func (a *App) Refresh() {
 				a.tail, a.tailRead = ms, true
 			}
 			a.reload()
-			a.check()
+			a.check(a.selected)
 		})
 	})
 }
 
-// choose selects the machine called name.
+// choose shows the machine called name.
 func (a *App) choose(name string) {
+	a.leave()
 	a.selected = name
-	if m := a.find(name); a.watched != nil && (m == nil || m.tail == nil || m.tail.ID != a.watched.id) {
-		a.StopWatching()
-	}
-	a.focusTerminal = true
-	a.check()
+	a.check(name)
 }
 
-// check asks the selected machine whether it can be connected to.
-func (a *App) check() {
-	m := a.find(a.selected)
-	if m == nil || m.status != online || m.Open != config.Screen || m.kind != tailnet.Mac {
+// check asks a machine whether its screen can be seen.
+func (a *App) check(name string) {
+	m := a.find(name)
+	if m == nil || m.status != online || m.kind != tailnet.Mac {
 		return
 	}
 	c := a.checks[m.tail.ID]
@@ -178,9 +175,17 @@ func (a *App) reload() {
 
 // join puts what the store and the tailnet know side by side.
 func (a *App) join() {
-	a.machines = a.machines[:0]
+	known := a.conf.Machines
+	// One that has gone from the files stays while something is open on it.
+	for _, m := range a.machines {
+		gone := !slices.ContainsFunc(known, func(k config.Machine) bool { return k.Name == m.Name })
+		if gone && len(a.sessionsOn(m.Name)) > 0 {
+			known = append(slices.Clip(known), m.Machine)
+		}
+	}
+	a.machines = nil
 	found := false
-	for _, m := range a.conf.Machines {
+	for _, m := range known {
 		v := machine{Machine: m, key: "machine:" + m.Name}
 		if m.Open == config.Terminal {
 			v.kind = tailnet.Linux
@@ -225,8 +230,8 @@ func (a *App) find(name string) *machine {
 type form struct {
 	old        string // the name of the machine to change, or "" to add one
 	host, name ui.TextField
-	named      bool // the user typed a name, so leave it alone
-	terminal   bool
+	named      bool   // the user typed a name, so leave it alone
+	open       string // as in [config.Machine], or "" to go by what it is
 	err        string
 }
 
@@ -237,7 +242,7 @@ func (a *App) Add() {
 }
 
 func (a *App) edit(m *machine) {
-	f := &form{old: m.Name, named: true, terminal: m.Open == config.Terminal}
+	f := &form{old: m.Name, named: true, open: m.Open}
 	f.host.SetText(m.Host)
 	f.name.SetText(m.Name)
 	a.form = f
@@ -255,7 +260,6 @@ func (f *form) hostChanged(s string) {
 func (f *form) choose(m tailnet.Machine) {
 	f.host.SetText(m.Host)
 	f.hostChanged(m.Host)
-	f.terminal = m.Kind != tailnet.Mac
 }
 
 // suggestions are the machines on the tailnet that match what is typed and
@@ -286,9 +290,12 @@ next:
 
 func (a *App) save() {
 	f := a.form
-	m := config.Machine{Name: strings.TrimSpace(f.name.Text()), Host: strings.TrimSpace(f.host.Text()), Open: config.Screen}
-	if f.terminal {
+	m := config.Machine{Name: strings.TrimSpace(f.name.Text()), Host: strings.TrimSpace(f.host.Text()), Open: f.open}
+	if m.Open == "" {
 		m.Open = config.Terminal
+		if t := tailnet.Find(a.tail, m.Host); t != nil && t.Kind == tailnet.Mac {
+			m.Open = config.Screen
+		}
 	}
 	if a.conf.Network == config.Tailscale && a.tailRead && m.Host != "" && tailnet.Find(a.tail, m.Host) == nil {
 		f.err = m.Host + " is not on your tailnet"
@@ -298,9 +305,16 @@ func (a *App) save() {
 		f.err = err.Error()
 		return
 	}
-	a.form, a.selected = nil, m.Name
+	for _, s := range a.sessionsOn(f.old) {
+		s.host = m.Name
+	}
+	a.form = nil
 	a.reload()
-	a.check()
+	if a.current == nil || f.old == "" {
+		a.choose(m.Name)
+	} else {
+		a.selected = a.current.host
+	}
 }
 
 func (a *App) removeNow() {
@@ -308,7 +322,12 @@ func (a *App) removeNow() {
 		a.failed = err.Error()
 		return
 	}
-	a.closeTerminal(a.remove)
+	if a.current != nil && a.current.host == a.remove {
+		a.leave()
+	}
+	for _, s := range a.sessionsOn(a.remove) {
+		a.close(s)
+	}
 	a.remove = ""
 	a.reload()
 }

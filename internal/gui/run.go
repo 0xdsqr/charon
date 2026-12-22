@@ -56,9 +56,10 @@ func Run(store config.Store) error {
 		Title: "Charon", Width: 1040, Height: 680, MinWidth: 640, MinHeight: 400, TallTitleBar: true,
 		Commands: []platform.Command{
 			view("Toggle Sidebar", 'b', a.ToggleSidebar),
-			view("Add Machine…", 'n', a.Add),
+			view("New Terminal", 't', a.OpenTerminal),
+			view("Add Host…", 'n', a.Add),
 			view("Refresh", 'r', a.Refresh),
-			view("Show This Mac's Screen", 't', a.WatchThisMac),
+			{Menu: platform.MenuView, Title: "Show This Mac's Screen", Run: func() { a.WatchThisMac(); redraw() }},
 		},
 		Ready: func(w *platform.Window) {
 			win = w

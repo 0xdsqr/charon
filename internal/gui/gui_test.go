@@ -91,6 +91,17 @@ func (d *driver) press(b input.Button, key string) {
 	d.send(input.Event{Kind: input.MouseMove, Pos: p}, input.Event{Kind: input.MouseDown, Pos: p, Button: b, Clicks: 1}, input.Event{Kind: input.MouseUp, Pos: p, Button: b, Clicks: 1})
 }
 
+// hover puts the pointer on a node: some buttons only show then.
+func (d *driver) hover(key string) {
+	d.t.Helper()
+	n := d.root.Find(key)
+	if n == nil {
+		d.t.Fatalf("no node %q", key)
+	}
+	f := n.Frame()
+	d.send(input.Event{Kind: input.MouseMove, Pos: geom.Point{X: f.X + f.W/2, Y: f.Y + f.H/2}})
+}
+
 func (d *driver) click(key string) { d.t.Helper(); d.press(input.ButtonLeft, key) }
 
 func (d *driver) typed(s string) {
@@ -191,18 +202,18 @@ func TestEditAndRemove(t *testing.T) {
 	d.Refresh()
 	d.root.Draw(d.c)
 	d.press(input.ButtonRight, "machine:attic")
-	d.click("machine-menu:0")
+	d.click("machine-menu:4")
 	d.click("form-name")
 	d.typed("2")
 	d.click("form-ok")
 	d.want("attic2")
 	d.press(input.ButtonRight, "machine:attic2")
-	d.click("machine-menu:1")
+	d.click("machine-menu:5")
 	if d.clip != `"attic2" = { host = "attic"; open = "screen"; };` {
 		t.Errorf("copied %s", d.clip)
 	}
 	d.press(input.ButtonRight, "machine:attic2")
-	d.click("machine-menu:3")
+	d.click("machine-menu:7")
 	d.click("remove-ok")
 	d.want()
 }
@@ -214,8 +225,8 @@ func TestConfiguredMachinesAreLocked(t *testing.T) {
 		t.Errorf("old is %v", d.find("old").status)
 	}
 	d.press(input.ButtonRight, "machine:studio")
-	d.click("machine-menu:2") // Edit
-	d.click("machine-menu:5") // Remove
+	d.click("machine-menu:5") // Edit
+	d.click("machine-menu:8") // Remove
 	if d.form != nil || d.remove != "" {
 		t.Error("a configured machine can be changed")
 	}
@@ -250,7 +261,7 @@ func TestChecksTheHostOfAMacThatIsOn(t *testing.T) {
 func TestWatch(t *testing.T) {
 	d := start(t, `{"machines": {"studio": {"host": "studio"}, "attic": {"host": "attic"}}}`)
 	d.click("machine:studio")
-	d.click("connect")
+	d.click("open:Screen")
 	if len(d.screens) != 1 || d.screens[0].m.Name != "studio" {
 		t.Fatalf("connecting opened %+v", d.screens)
 	}
@@ -269,22 +280,36 @@ func TestWatch(t *testing.T) {
 		t.Error("the screen did not come back")
 	}
 	d.click("machine:attic")
-	if s.closed != 1 || d.watched != nil {
+	if s.closed != 1 || d.current != nil {
 		t.Error("choosing another machine left the screen open")
+	}
+	d.click("session:1")
+	if len(d.screens) != 2 || d.selected != "studio" {
+		t.Error("the screen did not come back")
+	}
+	d.press(input.ButtonRight, "machine:studio")
+	d.click("machine-menu:1")
+	if len(d.sessions) != 1 || len(d.screens) != 2 {
+		t.Error("the same screen is open twice")
+	}
+	d.hover("session:1")
+	d.click("session:1:close")
+	if len(d.sessions) != 0 || d.screens[1].closed != 1 || d.selected != "studio" {
+		t.Error("the screen did not close")
 	}
 
 	d.WatchThisMac()
 	d.root.Draw(d.c)
-	if d.screens[1].m != nil {
+	if d.screens[2].m != nil {
 		t.Error("this Mac was looked for on the tailnet")
 	}
 	d.ended(errors.New("gone"))
 	d.root.Draw(d.c)
-	if d.screens[1].closed != 1 {
+	if d.screens[2].closed != 1 {
 		t.Error("a screen that ended was not closed")
 	}
 	d.click("watch-close")
-	if d.watched != nil {
+	if d.current != nil || len(d.sessions) != 0 {
 		t.Error("still there")
 	}
 }
