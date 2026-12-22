@@ -17,7 +17,10 @@ buildGoModule {
     ];
   };
 
-  vendorHash = "sha256-pk6gMnJ+vqFeV2qEIDms4ALQqw4+/mTWifgbt+M5L6E=";
+  # Hash the modules in go.mod whole, not just the packages imported, so that
+  # this changes only with go.mod.
+  proxyVendor = true;
+  vendorHash = "sha256-TSNuzcO6MpcP35AX5B2O6SeX7uE4soKIbhELHtMW0eY=";
   subPackages = [ "cmd/charon" ];
   ldflags = [
     "-s"
