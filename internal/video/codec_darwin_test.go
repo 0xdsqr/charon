@@ -79,7 +79,7 @@ func TestRoundTrip(t *testing.T) {
 		}
 	})
 	if err != nil {
-		t.Fatal(err)
+		t.Skip("no hardware encoder, as in a virtual machine:", err)
 	}
 	defer e.close()
 	for i := range frames {
@@ -158,7 +158,7 @@ func BenchmarkDelay(b *testing.B) {
 				mu.Lock()
 				sent[at] = time.Now()
 				mu.Unlock()
-				if err := e.encode(pages[(i)%len(pages)], at, false); err != nil {
+				if err := e.encode(pages[i%len(pages)], at, false); err != nil {
 					b.Fatal(err)
 				}
 			}
